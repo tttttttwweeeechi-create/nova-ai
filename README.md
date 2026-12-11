@@ -1,21 +1,26 @@
 # NOVA AI
 
-A mobile-friendly AI assistant with General, Coding, and Study modes.
+NOVA is a mobile-friendly AI assistant with General, Coding, Study, Research, Creative, and Writing modes.
 
 ## Features
 - Responsive chat interface
-- Browser-local conversation history
-- User-editable memory context
+- General assistant, coding, tutoring, research, creative, and writing modes
+- Browser-local conversation history and editable memory
 - Export chats as text
 - Text/code file attachments (up to 500 KB)
-- Server-side AI provider proxy; API keys stay off the frontend
+- Server-side AI provider connection; API keys stay off the frontend
+- API status indicator
 
 ## Run locally or deploy
 1. Use Node.js 18 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
-4. Set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` privately in your server environment.
-5. Run `npm start` and open the hosted HTTPS URL.
+4. Set `AI_API_KEY` privately in your server environment.
+5. The default provider endpoint is `https://api.groq.com/openai/v1` and the default model is `openai/gpt-oss-120b`. You can override these with `AI_BASE_URL` and `AI_MODEL`.
+6. Run `npm start` and open the hosted HTTPS URL.
+
+## Render setup
+In the Render service's Environment page, add `AI_API_KEY` with the provider key. Keep it private: never put it in GitHub, browser JavaScript, or messages. The app already has the provider endpoint and model configured.
 
 ## Notes
-Live AI responses require a compatible provider API key. Never commit `.env` or expose API keys in browser code. Chat history and memory are stored in the current browser only. Attachments currently support text/code files, not PDF or Word documents.
+Live AI responses require a valid compatible provider API key. Provider access, free quotas, and charges depend on the provider's current terms. Chat history and memory are stored in the current browser only. Attachments currently support text/code files, not PDF or Word documents. Research mode can help analyze information but does not currently perform live web searches.
