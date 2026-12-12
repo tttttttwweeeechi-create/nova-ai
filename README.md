@@ -21,6 +21,7 @@ The default remains the existing Groq-compatible provider. To use the optional O
 
 - `AI_PROVIDER=openai`
 - `OPENAI_API_KEY`: an OpenAI API key (the existing `AI_API_KEY` remains reserved for the current Groq-compatible provider)
+- `OPENAI_BASE_URL=https://api.openai.com/v1` (optional; the OpenAI endpoint defaults to this and is independent of the existing `AI_BASE_URL`)
 - `OPENAI_MODEL=gpt-6.3-astra` (optional; this is the default in OpenAI mode and does not overwrite the existing provider's model)
 - `OPENAI_REASONING_EFFORT=high` (optional)
 - `AI_OPENAI_WEB_SEARCH=true` (optional; enabled by default in OpenAI mode)
