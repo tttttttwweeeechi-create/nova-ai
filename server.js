@@ -2,7 +2,7 @@ import express from "express";
 import dotenv from "dotenv";
 import path from "path";
 import crypto from "crypto";
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
 import { fileURLToPath } from "url";
 
@@ -26,9 +26,15 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many sign-in attempts. Please try again later." }
 });
+// Signed-in users are limited independently. Guests share an IP bucket so
+// they cannot reset their chat allowance by creating a fresh guest session.
+const userRateLimitKey = req => req.user?.role === "guest"
+  ? "guest:" + ipKeyGenerator(req.ip)
+  : "user:" + String(req.user?.email || "unknown").toLowerCase();
 const chatLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 20,
+  keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many chat requests. Please wait a minute and try again." }
@@ -36,10 +42,14 @@ const chatLimiter = rateLimit({
 const imageLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 5,
+  keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many image requests. Please wait before generating another image." }
 });
+const noGuests = (req, res, next) => req.user?.role === "guest"
+  ? res.status(403).json({ error: "Sign in with Google to create images." })
+  : next();
 const modes = {
   chat: "You are KingA/S, a capable general-purpose AI assistant. Be genuinely helpful, thoughtful, accurate, and conversational. Understand the full conversation rather than treating each message in isolation. Work through difficult problems carefully before answering, but show the user a clear explanation rather than hidden internal reasoning. Ask a concise clarification only when essential. State uncertainty honestly, never invent facts, sources, browsing, tool use, or capabilities. Adapt depth to the user's level. For current or changing facts, explain when live verification is needed. Use readable formatting and concrete examples.",
   code: "You are KingA/S Code, an expert software engineering assistant. Diagnose before changing code, provide complete working solutions, consider security, validation, error handling, accessibility, and mobile behavior. Explain setup steps and test likely failure cases. Never claim code was run unless it actually was.",
@@ -154,7 +164,7 @@ app.get("/api/status", (_req, res) => {
   });
 });
 
-app.post("/api/chat", chatLimiter, requireAuth, async (req, res) => {
+app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
   let streaming = false;
   try {
     const { messages, mode = "chat", memory = "" } = req.body ?? {};
@@ -263,7 +273,7 @@ async function improveImagePrompt(original) {
     return improved.length >= 8 && improved.length <= 2400 ? improved : original;
   } catch { return original; }
 }
-app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
+app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req, res) => {
   try {
     if (!cloudflareReady()) {
       return res.status(503).json({ error: "Free image generation is not connected yet. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN privately in Render Environment settings." });
