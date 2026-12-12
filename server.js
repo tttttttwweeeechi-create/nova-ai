@@ -148,32 +148,50 @@ const noGuests = (req, res, next) => req.user?.role === "guest"
   : next();
 
 function decodeSearchText(value) {
-  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return String(value || "")
+    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#x27;|&#39;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&nbsp;/gi, " ")
+    .replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+}
+function unwrapSearchUrl(value) {
+  try {
+    const parsed = new URL(value, "https://duckduckgo.com");
+    const target = parsed.searchParams.get("uddg");
+    const url = target ? new URL(target) : parsed;
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    if (/^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.)/i.test(url.hostname) || url.hostname.endsWith(".local")) return null;
+    return url.href;
+  } catch { return null; }
 }
 async function searchWeb(query) {
-  const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 240));
-  const response = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; KingASBot/1.0)", "Accept": "text/html" },
-    signal: AbortSignal.timeout(12000)
+  const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 300)), {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9"
+    },
+    signal: AbortSignal.timeout(10000)
   });
-  if (!response.ok) throw new Error("Web search provider unavailable");
+  if (!response.ok) throw new Error("Web search returned HTTP " + response.status);
   const html = await response.text();
+  if (/anomaly|unusual traffic|captcha/i.test(html) && !/class=["']result__a["']/i.test(html)) throw new Error("Search provider returned an anti-bot page");
   const results = [];
-  const blocks = html.split(/<div[^>]+class="[^"]*result results_links[^"]*"/i).slice(1, 7);
-  for (const block of blocks) {
-    const link = block.match(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!link) continue;
-    let href = link[1].replace(/&amp;/g, "&");
-    try {
-      const parsed = new URL(href, "https://duckduckgo.com");
-      if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
-      const target = new URL(href);
-      if (target.protocol !== "https:" || target.hostname === "localhost" || target.hostname.endsWith(".local")) continue;
-      const snippetMatch = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
-      results.push({ title: decodeSearchText(link[2]), url: target.href, snippet: decodeSearchText(snippetMatch?.[1] || "") });
-    } catch {}
+  const anchorPattern = /<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi;
+  let match;
+  while ((match = anchorPattern.exec(html)) && results.length < 5) {
+    const tag = match[0].slice(0, match[0].indexOf(">") + 1);
+    if (!/class=["'][^"']*result__a/i.test(tag)) continue;
+    const hrefMatch = tag.match(/href=["']([^"']+)["']/i);
+    if (!hrefMatch) continue;
+    const url = unwrapSearchUrl(hrefMatch[1].replace(/&amp;/g, "&"));
+    const title = decodeSearchText(match[1]);
+    if (!url || !title || results.some(item => item.url === url)) continue;
+    const nearby = html.slice(match.index, Math.min(html.length, match.index + 1800));
+    const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div)>/i);
+    results.push({ title, url, snippet: decodeSearchText(snippetMatch?.[1] || "") });
   }
-  return results.slice(0, 5);
+  if (!results.length) throw new Error("Search provider returned no parseable results");
+  return results;
 }
 
 const modes = {
@@ -425,7 +443,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     let webContext = "";
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
     const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
-    const wantsWebSearch = /\b(search (the )?(web|internet|website)|browse (the )?(web|internet)|look (it )?up online|find (this|that|it) online|latest (news|price|version|update)|current (news|price|version|status)|today('s)? (news|weather|price))\b/i.test(latestText);
+    const wantsWebSearch = /\\b(search|browse|look up|google|find online|check online|on the internet|from the web|web sources|source links|latest|newest|current|right now|today|this week|recent (news|updates|version)|price today|weather today)\\b/i.test(latestText);
     if (wantsWebSearch) {
       try {
         const results = await searchWeb(latestText);
