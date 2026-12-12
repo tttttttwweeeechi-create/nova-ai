@@ -193,37 +193,12 @@ function draw(role,content){$("#welcome").style.display="none";let e=document.cr
 async function sendMessage(t){t=t.trim();if(!t||$("#send").disabled)return;if(!current())fresh();let c=current();c.messages.push({role:"user",content:t});if(c.messages.length===1)c.title=t.slice(0,32);save();draw("user",t);$("#input").value="";$("#filechip").textContent="";$("#send").disabled=true;$("#status").textContent="Thinking…";let out=draw("assistant","");let payload=[...c.messages];if(fileText)payload[payload.length-1].content+="\n\nAttached file content:\n"+fileText;let fullReply="";try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:payload,mode:$("#mode").value,memory,stream:true})});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||"Request failed")}if(!r.body)throw Error("Streaming is not supported by this browser.");const reader=r.body.getReader(),decoder=new TextDecoder();let buffer="";while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const events=buffer.split("\n\n");buffer=events.pop()||"";for(const event of events){const line=event.split("\n").find(x=>x.startsWith("data:"));if(!line)continue;const d=JSON.parse(line.slice(5).trim());if(d.error)throw Error(d.error);if(d.delta){fullReply+=d.delta;formatAssistant(out,fullReply);$("#scroll").scrollTop=$("#scroll").scrollHeight}}}if(!fullReply.trim())throw Error("The AI returned an empty response.");c.messages.push({role:"assistant",content:fullReply});fileText="";save();if(voiceMode)speakReply(fullReply)}catch(e){out.textContent="I couldn't answer yet: "+e.message;c.messages.pop();save()}finally{$("#send").disabled=false;$("#status").textContent="Ready";$("#input").focus()}}
 $("#form").onsubmit=e=>{e.preventDefault();let t=$("#input").value;if(fileText)t+=(t?"\n\n":"")+"Please read the attached file and help me with it.";sendMessage(t)};$("#input").oninput=e=>{e.target.style.height="42px";e.target.style.height=Math.min(e.target.scrollHeight,130)+"px"};$("#input").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#form").requestSubmit()}};$("#new").onclick=fresh;document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{if(b.dataset.mode)$("#mode").value=b.dataset.mode;sendMessage(b.dataset.prompt)});$("#attach").onclick=()=>$("#file").click();$("#file").onchange=async e=>{let f=e.target.files[0];if(!f)return;if(f.size>500000){alert("Text files must be under 500 KB.");return}fileText=await f.text();$("#filechip").textContent="Attached: "+f.name;e.target.value=""};$("#memory").onclick=()=>{let v=prompt("Useful context KingA/S should remember on this device:",memory);if(v!==null){memory=v;localStorage.setItem("nova_memory",memory)}};$("#clear").onclick=()=>{if(confirm("Delete all chats on this device?")){chats=[];id=null;save();render()}};$("#export").onclick=()=>{let c=current();if(!c)return alert("Open a chat first.");let blob=new Blob([c.messages.map(m=>(m.role==="user"?"YOU":"KingA/S")+":\n"+m.content).join("\n\n")],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="kingas-chat.txt";a.click();URL.revokeObjectURL(a.href)};
 // Google account sign-in: identity only; no Gmail inbox permissions are requested.
-let authStarted=false,authReady=false;
-async function initAuth(){
-  if(authStarted || (!document.getElementById("googleButton") && !document.getElementById("loginGoogleButton"))) return;
-  if(!window.google?.accounts?.id){ $("#loginStatus").textContent="Loading Google sign-in… If this message stays here, check your connection and refresh."; return; }
-  authStarted=true;
-  try{
-    const cfg=await fetch("/api/config").then(r=>r.json());
-    if(!cfg.googleClientId){
-      $("#accountLabel").textContent="Login setup required";
-      $("#loginStatus").textContent="Google login is not configured yet. Add GOOGLE_CLIENT_ID in Render.";
-      $("#googleButton").innerHTML='<span class="status">Google login is not configured</span>';
-      authStarted=false;
-      return;
-    }
-    google.accounts.id.initialize({client_id:cfg.googleClientId,callback:async response=>{
-      try{
-        const r=await fetch("/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})});
-        const d=await r.json();if(!r.ok)throw Error(d.error||"Sign-in failed");
-        showAccount(d.user);
-      }catch(e){alert(e.message)}
-    }});
-    google.accounts.id.renderButton($("#googleButton"),{theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"});
-    google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});
-    $("#loginStatus").textContent="Use your Google account to continue.";
-    authReady=true;
-    const me=await fetch("/api/me").then(r=>r.json());
-    if(me.signedIn)showAccount(me.user);
-  }catch(e){authStarted=false;$("#accountLabel").textContent="Sign-in unavailable";$("#loginStatus").textContent="Could not load Google sign-in. Refresh and try again."}
-}
+let authStarted=false;
+async function continueAsGuest(){const button=$("#guestButton");button.disabled=true;button.textContent="Starting guest session…";try{const r=await fetch("/api/auth/guest",{method:"POST"});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not start guest session.");showAccount(d.user)}catch(e){$("#loginStatus").textContent=e.message;button.disabled=false;button.textContent="Continue as guest"}}
+$("#guestButton").onclick=continueAsGuest;
+async function initAuth(){if(authStarted)return;authStarted=true;try{const me=await fetch("/api/me").then(r=>r.json());if(me.signedIn){showAccount(me.user);return}const cfg=await fetch("/api/config").then(r=>r.json());if(!cfg.googleClientId){$("#loginStatus").textContent="Google sign-in is not configured. You can still use a temporary guest session.";return}if(!window.google?.accounts?.id){$("#loginStatus").textContent="Google sign-in could not load. You can continue as a guest.";return}google.accounts.id.initialize({client_id:cfg.googleClientId,callback:async response=>{try{const r=await fetch("/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})});const d=await r.json();if(!r.ok)throw Error(d.error||"Sign-in failed");showAccount(d.user)}catch(e){$("#loginStatus").textContent=e.message}}});google.accounts.id.renderButton($("#googleButton"),{theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"});google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});$("#loginStatus").textContent="Use your Google account, or continue as a guest."}catch(e){$("#loginStatus").textContent="Secure sign-in could not load. You can continue as a guest."}}
 function showAccount(user){
-  $("#loginGate").hidden=true;$("#accountLabel").textContent=user.email+(user.role==="admin"?" · ADMIN":"");
+  $("#loginGate").hidden=true;$("#accountLabel").textContent=user.role==="guest"?"Guest session":user.email+(user.role==="admin"?" · ADMIN":"");
   $("#googleButton").hidden=true;$("#logout").hidden=false;
   $("#adminToggle").hidden=user.role!=="admin";$("#adminNav").hidden=user.role!=="admin";
   if(user.role==="admin")loadAdmin();
@@ -252,7 +227,7 @@ function openAdminDashboard(){
 $("#adminToggle").onclick=openAdminDashboard;
 $("#adminNav").onclick=openAdminDashboard;
 $("#adminRefresh").onclick=loadAdmin;
-$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active")};
+$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active");$("#guestButton").hidden=false;};
 
 let mediaKind="image",mediaBusy=false,voiceMode=false,recognition=null,voiceActive=false;
 async function openMedia(kind){
