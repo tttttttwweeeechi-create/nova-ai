@@ -264,8 +264,8 @@ function parseFeedItems(xml, source) {
   const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
   return blocks.map(block => {
     const read = tag => {
-      const m = block.match(new RegExp("<" + tag + "[^>]*>([\\\\s\\\\S]*?)</" + tag + ">", "i"));
-      return m ? decodeSearchText(m[1].replace(/^<!\\[CDATA\\[/, "").replace(/\\]\\]>$/, "")) : "";
+      const m = block.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i"));
+      return m ? decodeSearchText(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : "";
     };
     const title = read("title");
     const rawLink = read("link") || block.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] || "";
