@@ -74,7 +74,7 @@ export async function fetchOpenAIResponses({
         if (event.type === "response.output_text.delta" && typeof event.delta === "string") {
           controller.enqueue(encoder.encode(chatDelta(event.delta)));
         } else if (event.type === "response.completed" && event.response?.usage) {
-          controller.enqueue(encoder.encode("data: " + JSON.stringify({ kingas_usage: event.response.usage }) + "\\n\\n"));
+          controller.enqueue(encoder.encode("data: " + JSON.stringify({ kingas_usage: event.response.usage }) + "\n\n"));
         } else if (event.type === "response.output_text.annotation.added") {
           const annotation = event.annotation || {};
           if (annotation.type === "url_citation" && annotation.url) {
