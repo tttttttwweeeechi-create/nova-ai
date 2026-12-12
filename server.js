@@ -10,7 +10,7 @@ import sharp from "sharp";
 dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "12mb" }));
 app.get("/kingas-social-preview.png", async (_req, res) => {
   try {
     const png = await sharp(path.join(root, "public", "kingas-social-preview.svg"))
@@ -207,16 +207,27 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     // Keep requests lean so KingA/S can start responding sooner.
-    const history = messages.slice(-24).map(m => ({
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: String(m.content ?? "").slice(0, 8000)
-    }));
+    const hasImages = messages.some(m => m?.role === "user" && Array.isArray(m.content) && m.content.some(part => part?.type === "image_url"));
+    const history = messages.slice(-24).map(m => {
+      const role = m.role === "assistant" ? "assistant" : "user";
+      if (Array.isArray(m.content)) {
+        if (role !== "user" || m.content.length > 4) throw new Error("Invalid image message.");
+        const parts = m.content.map(part => {
+          if (part?.type === "text") return { type: "text", text: String(part.text || "").slice(0, 8000) };
+          if (part?.type === "image_url" && typeof part.image_url?.url === "string" && /^data:image\\/(jpeg|png|webp);base64,/i.test(part.image_url.url) && part.image_url.url.length <= 4_500_000) return { type: "image_url", image_url: { url: part.image_url.url, detail: "auto" } };
+          throw new Error("Unsupported image attachment. Please choose a JPG, PNG, or WebP photo under 3 MB after compression.");
+        });
+        return { role, content: parts };
+      }
+      return { role, content: String(m.content ?? "").slice(0, 8000) };
+    });
+    const requestModel = hasImages ? (process.env.AI_VISION_MODEL || "qwen/qwen3.8-27b") : (process.env.AI_MODEL || "openai/gpt-oss-120b");
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(120000),
       body: JSON.stringify({
-        model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+        model: requestModel,
         messages: [{ role: "system", content: systemPrompt }, ...history],
         max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
         temperature: 0.55,
@@ -254,7 +265,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         } catch {}
       }
     }
-    res.write("data: " + JSON.stringify({ done: true, model: process.env.AI_MODEL || "openai/gpt-oss-120b" }) + "\n\n");
+    res.write("data: " + JSON.stringify({ done: true, model: requestModel }) + "\n\n");
     res.end();
   } catch (error) {
     const message = error?.name === "TimeoutError" ? "KingA/S's AI took too long to respond. Please try again." : "KingA/S couldn't reach the AI provider. Check the Render environment settings.";
