@@ -756,6 +756,7 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
   if (!query && !url) return res.status(400).json({ error: "Add ?q=your+search or ?url=https://example.com" });
   const prompt = url ? "Use live web search to find and summarize this webpage: " + url : "Search the web for " + query;
   try {
+    const base = activeAiBaseUrl();
     if (String(process.env.AI_PROVIDER || "").toLowerCase() === "openai") {
       const base = activeAiBaseUrl();
       const completion = await fetchOpenAIResponses({
