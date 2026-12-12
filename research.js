@@ -208,7 +208,7 @@ async function search(query, signal) {
     { name: "Bing RSS", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q), parse(xml) {
       const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
-        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\s\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://www.bing.com") : null;
         if (url && title) results.push({ title, url, snippet: read("description") });
         if (results.length >= 5) break;
@@ -217,7 +217,7 @@ async function search(query, signal) {
     { name: "Yahoo RSS", url: "https://search.yahoo.com/rss?p=" + encodeURIComponent(q), parse(xml) {
       const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
-        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\s\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://search.yahoo.com") : null;
         if (url && title) results.push({ title, url, snippet: read("description") });
         if (results.length >= 5) break;
@@ -261,7 +261,7 @@ export function detectResearchIntent(message) {
   if (!text) return false;
   if (/https?:\/\/\S+/i.test(text)) return true;
   if (/\b(search|look\s*up|browse|google|find online|check online|research)\b/i.test(text)) return true;
-  return /\\b(latest|current|currently|today|tonight|right now|this week|this month|this year|recent|breaking|2026|2025|price today|weather today|live score|who won|has .* happened|is .* still|who is (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach)|who's (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach))\\b/i.test(text);
+  return /\b(latest|current|currently|today|tonight|right now|this week|this month|this year|recent|breaking|2026|2025|price today|weather today|live score|who won|has .* happened|is .* still|who is (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach)|who's (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach))\b/i.test(text);
 }
 export function getAvailableSearchProviders() {
   const names = [];
