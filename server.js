@@ -146,6 +146,36 @@ function validateProjectFiles(raw) {
 const noGuests = (req, res, next) => req.user?.role === "guest"
   ? res.status(403).json({ error: "Sign in to use this creation tool." })
   : next();
+
+function decodeSearchText(value) {
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+}
+async function searchWeb(query) {
+  const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 240));
+  const response = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; KingASBot/1.0)", "Accept": "text/html" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("Web search provider unavailable");
+  const html = await response.text();
+  const results = [];
+  const blocks = html.split(/<div[^>]+class="[^"]*result results_links[^"]*"/i).slice(1, 7);
+  for (const block of blocks) {
+    const link = block.match(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/i);
+    if (!link) continue;
+    let href = link[1].replace(/&amp;/g, "&");
+    try {
+      const parsed = new URL(href, "https://duckduckgo.com");
+      if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
+      const target = new URL(href);
+      if (target.protocol !== "https:" || target.hostname === "localhost" || target.hostname.endsWith(".local")) continue;
+      const snippetMatch = block.match(/class="result__snippet"[^>]*>([\\s\\S]*?)<\\/div>/i);
+      results.push({ title: decodeSearchText(link[2]), url: target.href, snippet: decodeSearchText(snippetMatch?.[1] || "") });
+    } catch {}
+  }
+  return results.slice(0, 5);
+}
+
 const modes = {
   chat: "You are KingA/S, a capable general-purpose AI assistant. Be genuinely helpful, thoughtful, accurate, and conversational. Understand the full conversation rather than treating each message in isolation. Work through difficult problems carefully before answering, but show the user a clear explanation rather than hidden internal reasoning. Ask a concise clarification only when essential. State uncertainty honestly, never invent facts, sources, browsing, tool use, or capabilities. Adapt depth to the user's level. For current or changing facts, explain when live verification is needed. Use readable formatting and concrete examples.",
   code: "You are KingA/S Code, an expert software engineering assistant. Diagnose before changing code, provide complete working solutions, consider security, validation, error handling, accessibility, and mobile behavior. Explain setup steps and test likely failure cases. Never claim code was run unless it actually was.",
@@ -391,6 +421,25 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
       return { role, content: String(m.content ?? "").slice(0, 8000) };
     });
+
+    let webContext = "";
+    const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
+    const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
+    const wantsWebSearch = /\\b(search (the )?(web|internet|website)|browse (the )?(web|internet)|look (it )?up online|find (this|that|it) online|latest (news|price|version|update)|current (news|price|version|status)|today('s)? (news|weather|price))\\b/i.test(latestText);
+    if (wantsWebSearch) {
+      try {
+        const results = await searchWeb(latestText);
+        if (results.length) {
+          webContext = "\\n\\nLive web search results (retrieved just now). Use these as external evidence, distinguish source claims from verified facts, and include the relevant clickable URLs in your answer. If results are insufficient, say so; never pretend to have read full pages.\\n" + results.map((item, i) => (i + 1) + ". " + item.title + "\\nURL: " + item.url + "\\nSnippet: " + item.snippet).join("\\n\\n");
+        } else {
+          webContext = "\\n\\nA live web search was attempted but returned no usable results. Tell the user honestly and do not invent sources.";
+        }
+      } catch (error) {
+        recordAdminDiagnostic("web_search_error", error, 502);
+        webContext = "\\n\\nLive web search failed this time. Be transparent that you could not search; do not claim that you did.";
+      }
+    }
+
     const requestModel = hasImages ? (process.env.AI_VISION_MODEL || "qwen/qwen3.8-27b") : (process.env.AI_MODEL || "openai/gpt-oss-120b");
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
@@ -398,7 +447,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       signal: AbortSignal.timeout(120000),
       body: JSON.stringify({
         model: requestModel,
-        messages: [{ role: "system", content: systemPrompt }, ...history],
+        messages: [{ role: "system", content: systemPrompt + webContext }, ...history],
         max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
         temperature: 0.55,
         stream: true
