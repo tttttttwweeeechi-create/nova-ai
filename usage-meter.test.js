@@ -19,7 +19,8 @@ test("normalizes provider usage formats", () => {
 
 test("calculates cost only when explicit rates are configured", () => {
   assert.equal(calculateEstimatedCostUsd({ inputTokens: 1000000, outputTokens: 500000, inputRatePerMillion: 0.2, outputRatePerMillion: 0.8 }), 0.6);
-  assert.equal(calculateEstimatedCostUsd({ inputTokens: 10, outputTokens: 2 }), null);\n  assert.equal(calculateEstimatedCostUsd({ inputTokens: 10, outputTokens: 2, inputRatePerMillion: null, outputRatePerMillion: null }), null);
+  assert.equal(calculateEstimatedCostUsd({ inputTokens: 10, outputTokens: 2 }), null);
+  assert.equal(calculateEstimatedCostUsd({ inputTokens: 10, outputTokens: 2, inputRatePerMillion: null, outputRatePerMillion: null }), null);
 });
 
 test("builds privacy-minimal usage records and labels estimates", () => {
