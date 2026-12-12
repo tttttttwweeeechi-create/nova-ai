@@ -116,6 +116,14 @@ app.post("/api/auth/google", authLimiter, async (req, res) => {
     res.status(502).json({ error: "Google sign-in could not be reached. Please try again." });
   }
 });
+app.post("/api/auth/guest", authLimiter, (_req, res) => {
+  const email = "guest-" + crypto.randomUUID() + "@guest.kingas.local";
+  const data = { email, name: "Guest", picture: "", role: "guest", exp: Date.now() + 24 * 60 * 60 * 1000 };
+  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
+  const token = payload + "." + sign(payload);
+  res.setHeader("Set-Cookie", COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400");
+  res.json({ signedIn: true, user: { email, name: data.name, picture: "", role: "guest" } });
+});
 app.post("/api/logout", (_req, res) => {
   res.setHeader("Set-Cookie", COOKIE_NAME + "=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
   res.json({ signedIn: false });
@@ -143,6 +151,7 @@ app.get("/api/status", (_req, res) => {
 });
 
 app.post("/api/chat", chatLimiter, requireAuth, async (req, res) => {
+  let streaming = false;
   try {
     const { messages, mode = "chat", memory = "" } = req.body ?? {};
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "Please send a message first." });
@@ -160,28 +169,58 @@ app.post("/api/chat", chatLimiter, requireAuth, async (req, res) => {
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(120000),
       body: JSON.stringify({
         model: process.env.AI_MODEL || "openai/gpt-oss-120b",
         messages: [{ role: "system", content: systemPrompt }, ...history],
         max_completion_tokens: 4096,
-        temperature: 0.65
+        temperature: 0.65,
+        stream: true
       })
     });
-    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
       const detail = data.error?.message || data.message || "The AI provider rejected the request.";
       return res.status(response.status >= 500 ? 502 : response.status).json({ error: detail });
     }
-    const reply = data.choices?.[0]?.message?.content;
-    if (!reply) return res.status(502).json({ error: "The AI provider returned an empty response. Please try again." });
-    return res.json({ reply, model: data.model || process.env.AI_MODEL || "openai/gpt-oss-120b" });
+    if (!response.body) return res.status(502).json({ error: "The AI provider did not return a readable response stream." });
+    streaming = true;
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const chunk of response.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(data);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta) res.write("data: " + JSON.stringify({ delta }) + "\n\n");
+          if (parsed.error) res.write("data: " + JSON.stringify({ error: parsed.error.message || "AI provider stream failed." }) + "\n\n");
+        } catch {}
+      }
+    }
+    res.write("data: " + JSON.stringify({ done: true, model: process.env.AI_MODEL || "openai/gpt-oss-120b" }) + "\n\n");
+    res.end();
   } catch (error) {
     const message = error?.name === "TimeoutError" ? "KingA/S's AI took too long to respond. Please try again." : "KingA/S couldn't reach the AI provider. Check the Render environment settings.";
-    return res.status(502).json({ error: message });
+    if (streaming && !res.writableEnded) {
+      res.write("data: " + JSON.stringify({ error: message }) + "\n\n");
+      res.end();
+    } else if (!res.headersSent) {
+      res.status(502).json({ error: message });
+    }
   }
 });
-
 
 const CLOUDFLARE_IMAGE_MODEL = process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
 function cloudflareReady() {
