@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectResearchIntent, isPublicIPv4, isPublicIPv6 } from "./research.js";
+import { detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage } from "./research.js";
 
 test("detects explicit web requests", () => {
   assert.equal(detectResearchIntent("Search the web for the latest AI news"), true);
@@ -23,4 +23,18 @@ test("allows only global IPv6 and blocks special ranges", () => {
   assert.equal(isPublicIPv6("3fff::1"), true);
   for (const ip of ["::1","fc00::1","fe80::1","2001:db8::1","2002::1","::ffff:127.0.0.1"])
     assert.equal(isPublicIPv6(ip), false, ip);
+});
+
+test("extracts multiline RSS XML tags and CDATA safely", () => {
+  const xml = "<item><title>\n<![CDATA[Latest AI news]]>\n</title></item>";
+  assert.equal(readXmlTag(xml, "title"), "\n<![CDATA[Latest AI news]]>\n");
+});
+
+test("a previous web request does not force later ordinary messages to browse", async () => {
+  const result = await researchForMessage([
+    { role: "user", content: "Search the web for the latest AI news" },
+    { role: "assistant", content: "Here are the results." },
+    { role: "user", content: "Explain photosynthesis" }
+  ]);
+  assert.equal(result.attempted, false);
 });
