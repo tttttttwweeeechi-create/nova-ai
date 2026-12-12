@@ -17,7 +17,7 @@ import { extractGroqCitationSources } from "./provider-citations.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
-import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin, isAdminAccount } from "./admin-access.js";
+import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin } from "./admin-access.js";
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
 
 dotenv.config();
@@ -896,8 +896,8 @@ app.get("/api/admin/admins", requireAdmin, requireOwner, async (_req, res) => {
   }
 });
 app.post("/api/admin/admins", requireAuth, requireAdmin, requireOwner, async (req, res) => {
-  const email = String(req.body?.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+  const email = normalizeAdminEmail(req.body?.email);
+  if (!isValidAdminEmail(email)) {
     return res.status(400).json({ error: "Enter a valid email address." });
   }
   if (email === ownerEmail()) return res.status(400).json({ error: "The owner account is already protected." });
