@@ -149,7 +149,8 @@ async function initAuth(){
       }catch(e){alert(e.message)}
     }});
     google.accounts.id.renderButton($("#googleButton"),{theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"});
-    google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});\n    $("#loginStatus").textContent="Use your Google account to continue.";
+    google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});
+    $("#loginStatus").textContent="Use your Google account to continue.";
     authReady=true;
     const me=await fetch("/api/me").then(r=>r.json());
     if(me.signedIn)showAccount(me.user);
