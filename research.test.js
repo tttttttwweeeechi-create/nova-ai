@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage } from "./research.js";
+import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage, extractPublishedDate } from "./research.js";
 
 test("research search query removes output instructions", async () => {
   const { researchQueryForMessage } = await import("./research.js");
@@ -43,4 +43,9 @@ test("a previous web request does not force later ordinary messages to browse", 
     { role: "user", content: "Explain photosynthesis" }
   ]);
   assert.equal(result.attempted, false);
+});
+
+test("extracts publication dates only from explicit page metadata", () => {
+  assert.equal(extractPublishedDate('<meta property="article:published_time" content="2026-12-11T10:00:00Z">'), "2026-12-11");
+  assert.equal(extractPublishedDate("<html><title>AI news</title></html>"), null);
 });
