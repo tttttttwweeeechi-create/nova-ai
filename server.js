@@ -289,7 +289,6 @@ async function searchWeb(query) {
       }
     },
     {
-    {
       name: "DuckDuckGo",
       url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q),
       parse(html) {
