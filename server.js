@@ -46,6 +46,13 @@ const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "asmanw212@gmail.com").tri
 const CREATOR_NAME = "Abraham Chimdi";
 const CREATOR_EMAIL = String(process.env.CREATOR_EMAIL || "asmanw212@gmail.com").trim().toLowerCase();
 const COOKIE_NAME = "kingas_session";
+const adminDiagnostics = [];
+function recordAdminDiagnostic(kind, error, status = null, model = null) {
+  const raw = typeof error === "string" ? error : String(error?.message || error || "Unknown error");
+  const safe = raw.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/(api[_-]?key|token|secret)\s*[:=]\s*\S+/gi, "$1=[redacted]").slice(0, 500);
+  adminDiagnostics.unshift({ time: new Date().toISOString(), kind, status, model, message: safe });
+  if (adminDiagnostics.length > 50) adminDiagnostics.length = 50;
+}
 const sessionSecret = process.env.SESSION_SECRET;
 if (!sessionSecret) throw new Error("SESSION_SECRET required");
 const googleClient = new OAuth2Client();
@@ -69,7 +76,7 @@ const chatLimiter = rateLimit({
   keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many chat requests. Please wait a minute and try again." }
+  message: { error: "KingA/S is busy right now. Please try again shortly." }
 });
 const imageLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -77,7 +84,7 @@ const imageLimiter = rateLimit({
   keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many image requests. Please wait before generating another image." }
+  message: { error: "Image creation is busy right now. Please try again shortly." }
 });
 const noGuests = (req, res, next) => req.user?.role === "guest"
   ? res.status(403).json({ error: "Sign in with Google to create images." })
@@ -195,8 +202,13 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     imageConfigured: cloudflareReady(),
     videoAvailable: false,
-    uptimeSeconds: process.uptime()
+    uptimeSeconds: process.uptime(),
+    recentIssueCount: adminDiagnostics.length
   });
+});
+app.get("/api/admin/diagnostics", requireAdmin, (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ diagnostics: adminDiagnostics.slice(0, 30) });
 });
 
 app.get("/api/status", (_req, res) => {
@@ -213,7 +225,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const { messages, mode = "chat", memory = "", personality = "friendly", responseStyle = "concise" } = req.body ?? {};
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "Please send a message first." });
     if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
-      return res.status(503).json({ error: "KingA/S's AI brain is not connected yet. Add AI_API_KEY in Render Environment settings." });
+      recordAdminDiagnostic("chat_configuration", "AI_API_KEY is missing or not configured");
+      return res.status(503).json({ error: "KingA/S is temporarily unavailable. Please try again later." });
     }
     const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
     const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
@@ -253,7 +266,11 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       const detail = data.error?.message || data.message || "The AI provider rejected the request.";
-      return res.status(response.status >= 500 ? 502 : response.status).json({ error: detail });
+      recordAdminDiagnostic(response.status === 429 ? "provider_rate_limit" : "provider_rejection", detail, response.status, requestModel);
+      const userMessage = response.status === 429
+        ? "KingA/S is busy right now. Please try again in a little while."
+        : "KingA/S couldn't complete that request just now. Please try again.";
+      return res.status(response.status === 429 ? 503 : 502).json({ error: userMessage });
     }
     if (!response.body) return res.status(502).json({ error: "The AI provider did not return a readable response stream." });
     streaming = true;
@@ -277,14 +294,24 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           const parsed = JSON.parse(data);
           const delta = parsed.choices?.[0]?.delta?.content;
           if (typeof delta === "string" && delta) res.write("data: " + JSON.stringify({ delta }) + "\n\n");
-          if (parsed.error) res.write("data: " + JSON.stringify({ error: parsed.error.message || "AI provider stream failed." }) + "\n\n");
+          if (parsed.error) {
+            const detail = parsed.error.message || "AI provider stream failed.";
+            recordAdminDiagnostic(/rate.?limit|too many requests|quota/i.test(detail) ? "provider_rate_limit" : "provider_stream_error", detail, null, requestModel);
+            const userMessage = /rate.?limit|too many requests|quota/i.test(detail)
+              ? "KingA/S is busy right now. Please try again in a little while."
+              : "KingA/S couldn't finish that reply. Please try again.";
+            res.write("data: " + JSON.stringify({ error: userMessage }) + "\n\n");
+            res.end();
+            return;
+          }
         } catch {}
       }
     }
     res.write("data: " + JSON.stringify({ done: true, model: requestModel }) + "\n\n");
     res.end();
   } catch (error) {
-    const message = error?.name === "TimeoutError" ? "KingA/S's AI took too long to respond. Please try again." : "KingA/S couldn't reach the AI provider. Check the Render environment settings.";
+    recordAdminDiagnostic(error?.name === "TimeoutError" ? "chat_timeout" : "chat_transport_error", error, null, process.env.AI_MODEL || "openai/gpt-oss-120b");
+    const message = error?.name === "TimeoutError" ? "KingA/S is taking longer than expected. Please try again." : "KingA/S couldn't connect just now. Please check your connection and try again.";
     if (streaming && !res.writableEnded) {
       res.write("data: " + JSON.stringify({ error: message }) + "\n\n");
       res.end();
