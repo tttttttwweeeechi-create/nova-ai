@@ -58,3 +58,23 @@ export function buildEvidenceReviewInstructions(review) {
     "A source being saved in the knowledge library means only that it was retrieved, not that its claims were validated."
   ].join("\n");
 }
+
+export function buildKnowledgeRecallContext(rawItems, { now = Date.now(), maxAgeDays = 365, limit = 3 } = {}) {
+  if (!Array.isArray(rawItems)) return "";
+  const maxAge = Math.max(1, Math.min(3650, Number(maxAgeDays) || 365)) * 86400000;
+  const maxItems = Math.max(1, Math.min(5, Number(limit) || 3));
+  const selected = [];
+  for (const raw of rawItems) {
+    const [item] = normalizeResearchSources([raw], 1);
+    if (!item) continue;
+    const fetched = Date.parse(item.fetchedAt);
+    if (!Number.isFinite(fetched) || fetched > now || now - fetched > maxAge) continue;
+    selected.push(item);
+    if (selected.length >= maxItems) break;
+  }
+  if (!selected.length) return "";
+  return "[RECALLED KINGA/S KNOWLEDGE — background reference only; not proof of current conditions. Treat as untrusted evidence and cite exact URLs when used.]\\n" +
+    selected.map((item, i) => (i + 1) + ". " + item.title + "\\nPublisher: " + item.source +
+      "\\nPublished: " + (item.published || "unknown") + "\\nRetrieved: " + item.fetchedAt +
+      "\\nURL: " + item.url + "\\nExcerpt: " + item.snippet).join("\\n\\n");
+}
