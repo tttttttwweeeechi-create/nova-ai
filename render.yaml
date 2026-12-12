@@ -6,7 +6,7 @@ services:
     plan: free
     repo: https://github.com/tttttttwweeeechi-create/nova-ai
     branch: main
-    buildCommand: npm install
+    buildCommand: npm install && npm test
     startCommand: npm start
     healthCheckPath: /health
     autoDeployTrigger: commit
