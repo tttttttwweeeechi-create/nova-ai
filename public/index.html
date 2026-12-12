@@ -645,7 +645,70 @@ function buildPreviewDocument(){
  else source=source.replace(/<html[^>]*>/i,match=>match+"<head>"+policy+"</head>");
  if(css){const style="<style>"+css.replace(/<\/style/gi,"<\\/style")+"</style>";if(/<\/head>/i.test(source))source=source.replace(/<\/head>/i,style+"</head>");else source=style+source}
  if(js){const script="<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt>";if(/<\/body>/i.test(source))source=source.replace(/<\/body>/i,script+"
-<script>
+
+</body>");else source+=script}
+ return source;
+}
+function previewBuilder(){
+ const source=buildPreviewDocument();if(!source){$("#builderStatus").textContent="The project is missing index.html.";return}
+ $("#builderPreview").srcdoc=source;
+}$("#builderFileSelect").onchange=()=>{const previous=builderFiles.find(file=>file.path===builderCurrentFile);if(previous)previous.content=$("#builderCode").value;builderCurrentFile=$("#builderFileSelect").value;renderBuilderFiles();saveBuilderProject();previewBuilder()};
+$("#builderSaveFile").onclick=()=>{const file=builderFiles.find(item=>item.path===builderCurrentFile);if(!file)return;file.content=$("#builderCode").value;saveBuilderProject();previewBuilder();$("#builderStatus").textContent="Saved "+builderCurrentFile+" and refreshed the preview."};
+async function generateBuilderProject(fix=false){
+ const prompt=$("#builderPrompt").value.trim()||(fix?"Review the existing project, find and fix likely bugs, improve mobile responsiveness and accessibility, and preserve its purpose.":"");
+ if(prompt.length<8){$("#builderStatus").textContent="Describe what you want to build first.";return}
+ const button=fix?$("#builderFix"):$("#builderGenerate");button.disabled=true;button.textContent=fix?"Improving…":"Building…";$("#builderStatus").textContent="KingA/S is creating the project files. This can take a little while.";
+ try{
+  const response=await fetch("/api/projects/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,files:fix?builderFiles:undefined})});
+  const data=await response.json();if(!response.ok)throw Error(data.error||"Project creation failed.");
+  builderFiles=data.files;builderCurrentFile="index.html";saveBuilderProject();renderBuilderFiles();$("#builderWorkspace").hidden=false;$("#builderFix").hidden=false;$("#builderDownload").hidden=false;previewBuilder();$("#builderStatus").textContent="Project created. Edit a file, refresh the preview, or download the ZIP.";
+ }catch(error){$("#builderStatus").textContent=error.message||"KingA/S couldn't create the project. Please try again."}
+ finally{button.disabled=false;button.textContent=fix?"Fix / improve":"✦ Create project"}
+}
+$("#builderGenerate").onclick=()=>generateBuilderProject(false);
+$("#builderFix").onclick=()=>generateBuilderProject(true);
+$("#builderBack").onclick=()=>{setWorkspace("chat");$("#input").focus()};
+$("#builderDownload").onclick=async()=>{
+ if(!builderFiles.length)return;
+ const button=$("#builderDownload");button.disabled=true;button.textContent="Preparing…";
+ try{const response=await fetch("/api/projects/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"kingas-project",files:builderFiles})});if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||"Could not prepare the download.")}const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="kingas-project.zip";link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);$("#builderStatus").textContent="Your project ZIP is ready.";
+ }catch(error){$("#builderStatus").textContent=error.message}
+ finally{button.disabled=false;button.textContent="↓ Download ZIP"}
+};
+$("#plusBuilder").onclick=()=>openBuilder();
+
+
+window.addEventListener("load",initAuth);
+if(localStorage.getItem("kingas_theme")==="light")document.body.classList.add("light-theme");
+render();
+</script><script>
+let kingasInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  kingasInstallPrompt = event;
+  const installButton = document.getElementById("installAppButton");
+  if (installButton) installButton.hidden = false;
+});
+document.getElementById("installAppButton")?.addEventListener("click", async () => {
+  if (!kingasInstallPrompt) return;
+  kingasInstallPrompt.prompt();
+  await kingasInstallPrompt.userChoice;
+  kingasInstallPrompt = null;
+  const installButton = document.getElementById("installAppButton");
+  if (installButton) installButton.hidden = true;
+});
+window.addEventListener("appinstalled", () => {
+  const installButton = document.getElementById("installAppButton");
+  if (installButton) installButton.hidden = true;
+  const status = document.getElementById("status");
+  if (status) status.textContent = "KingA/S installed";
+});
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(error => console.warn("KingA/S offline shell could not be registered:", error));
+  });
+}
+</script><script>
 /* Local CSV analysis: files stay in this browser and are not uploaded. */
 (()=>{
  const $=s=>document.querySelector(s);
@@ -743,66 +806,4 @@ function buildPreviewDocument(){
  });
 })();
 </script>
-</body>");else source+=script}
- return source;
-}
-function previewBuilder(){
- const source=buildPreviewDocument();if(!source){$("#builderStatus").textContent="The project is missing index.html.";return}
- $("#builderPreview").srcdoc=source;
-}$("#builderFileSelect").onchange=()=>{const previous=builderFiles.find(file=>file.path===builderCurrentFile);if(previous)previous.content=$("#builderCode").value;builderCurrentFile=$("#builderFileSelect").value;renderBuilderFiles();saveBuilderProject();previewBuilder()};
-$("#builderSaveFile").onclick=()=>{const file=builderFiles.find(item=>item.path===builderCurrentFile);if(!file)return;file.content=$("#builderCode").value;saveBuilderProject();previewBuilder();$("#builderStatus").textContent="Saved "+builderCurrentFile+" and refreshed the preview."};
-async function generateBuilderProject(fix=false){
- const prompt=$("#builderPrompt").value.trim()||(fix?"Review the existing project, find and fix likely bugs, improve mobile responsiveness and accessibility, and preserve its purpose.":"");
- if(prompt.length<8){$("#builderStatus").textContent="Describe what you want to build first.";return}
- const button=fix?$("#builderFix"):$("#builderGenerate");button.disabled=true;button.textContent=fix?"Improving…":"Building…";$("#builderStatus").textContent="KingA/S is creating the project files. This can take a little while.";
- try{
-  const response=await fetch("/api/projects/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,files:fix?builderFiles:undefined})});
-  const data=await response.json();if(!response.ok)throw Error(data.error||"Project creation failed.");
-  builderFiles=data.files;builderCurrentFile="index.html";saveBuilderProject();renderBuilderFiles();$("#builderWorkspace").hidden=false;$("#builderFix").hidden=false;$("#builderDownload").hidden=false;previewBuilder();$("#builderStatus").textContent="Project created. Edit a file, refresh the preview, or download the ZIP.";
- }catch(error){$("#builderStatus").textContent=error.message||"KingA/S couldn't create the project. Please try again."}
- finally{button.disabled=false;button.textContent=fix?"Fix / improve":"✦ Create project"}
-}
-$("#builderGenerate").onclick=()=>generateBuilderProject(false);
-$("#builderFix").onclick=()=>generateBuilderProject(true);
-$("#builderBack").onclick=()=>{setWorkspace("chat");$("#input").focus()};
-$("#builderDownload").onclick=async()=>{
- if(!builderFiles.length)return;
- const button=$("#builderDownload");button.disabled=true;button.textContent="Preparing…";
- try{const response=await fetch("/api/projects/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"kingas-project",files:builderFiles})});if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||"Could not prepare the download.")}const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="kingas-project.zip";link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);$("#builderStatus").textContent="Your project ZIP is ready.";
- }catch(error){$("#builderStatus").textContent=error.message}
- finally{button.disabled=false;button.textContent="↓ Download ZIP"}
-};
-$("#plusBuilder").onclick=()=>openBuilder();
-
-
-window.addEventListener("load",initAuth);
-if(localStorage.getItem("kingas_theme")==="light")document.body.classList.add("light-theme");
-render();
-</script><script>
-let kingasInstallPrompt = null;
-window.addEventListener("beforeinstallprompt", event => {
-  event.preventDefault();
-  kingasInstallPrompt = event;
-  const installButton = document.getElementById("installAppButton");
-  if (installButton) installButton.hidden = false;
-});
-document.getElementById("installAppButton")?.addEventListener("click", async () => {
-  if (!kingasInstallPrompt) return;
-  kingasInstallPrompt.prompt();
-  await kingasInstallPrompt.userChoice;
-  kingasInstallPrompt = null;
-  const installButton = document.getElementById("installAppButton");
-  if (installButton) installButton.hidden = true;
-});
-window.addEventListener("appinstalled", () => {
-  const installButton = document.getElementById("installAppButton");
-  if (installButton) installButton.hidden = true;
-  const status = document.getElementById("status");
-  if (status) status.textContent = "KingA/S installed";
-});
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(error => console.warn("KingA/S offline shell could not be registered:", error));
-  });
-}
-</script></body></html>
+</body></html>
