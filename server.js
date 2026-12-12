@@ -905,7 +905,6 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
           reasoning_effort: "low",
           temperature: 0.2,
           stream: false,
-          tool_choice: "required",
           tools: [{ type: "browser_search" }]
         }
       });
@@ -1259,9 +1258,10 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     };
     if (groqNativeSearchEligible && wantsWebSearch) {
       requestBody.tools = [{ type: "browser_search" }];
-      requestBody.tool_choice = "required";
-      requestBody.citation_options = "enabled";
-      requestBody.stream = false; // Groq's documented built-in browser-search request format.
+      // Let Groq choose the native browser tool. Forcing "required" can
+      // produce HTTP 400 when the model declines a tool call; citation_options
+      // is not supported by the configured GPT-OSS models.
+      requestBody.stream = false; // Groq's built-in browser-search request format.
       requestBody.reasoning_effort = activeAiReasoningEffort("low");
     }
     const requestSignal = AbortSignal.any([requestController.signal, AbortSignal.timeout(120000)]);
