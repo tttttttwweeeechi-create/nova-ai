@@ -5,7 +5,7 @@ export function retryDelayMs(response) {
   if (!raw) return 500;
   const seconds = Number(raw);
   const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - Date.now();
-  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, 1200) : 500;
+  return Number.isFinite(ms) && ms >= 0 ? (ms <= 2000 ? ms : null) : 500;
 }
 
 function wait(ms, signal) {
@@ -42,16 +42,20 @@ export async function fetchChatCompletion({
 
   // A short retry helps with transient per-minute limits without holding a
   // web request open for long provider cooldown windows.
-  await wait(retryDelayMs(response), signal);
-  response = await fetchImpl(url, {
-    method: "POST", headers, signal, body: JSON.stringify(originalBody)
-  });
+  const retryDelay = retryDelayMs(response);
+  if (retryDelay !== null) {
+    await wait(retryDelay, signal);
+    response = await fetchImpl(url, {
+      method: "POST", headers, signal, body: JSON.stringify(originalBody)
+    });
+  }
   if (response.status !== 429 || !fallbackModel || fallbackModel === primaryModel) {
     return { response, model: primaryModel, usedFallback: false };
   }
   await response.body?.cancel?.().catch?.(() => {});
 
   const fallbackBody = { ...originalBody, model: fallbackModel };
+  delete fallbackBody.reasoning_effort;
   response = await fetchImpl(url, {
     method: "POST", headers, signal, body: JSON.stringify(fallbackBody)
   });
