@@ -20,7 +20,7 @@ KingA/S is a mobile-friendly AI assistant with General, Coding, Study, Research,
 The default remains the existing Groq-compatible provider. To use the optional OpenAI upgrade, configure these values privately in the Render service environment:
 
 - `AI_PROVIDER=openai`
-- `AI_API_KEY`: an OpenAI API key
+- `OPENAI_API_KEY`: an OpenAI API key (the existing `AI_API_KEY` remains reserved for the current Groq-compatible provider)
 - `AI_MODEL=gpt-6.3-astra` (optional; this is the default in OpenAI mode)
 - `AI_REASONING_EFFORT=high` (optional)
 - `AI_OPENAI_WEB_SEARCH=true` (optional; enabled by default in OpenAI mode)
