@@ -109,6 +109,14 @@ const projectLimiter = rateLimit({
   }
 });
 
+const projectExportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 12,
+  keyGenerator: userRateLimitKey,
+  standardHeaders: "draft-8",
+  legacyHeaders: false
+});
+
 function validateProjectFiles(raw) {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8) throw new Error("A project must contain between 1 and 8 files.");
   const allowed = new Set(["html", "css", "js", "json", "md", "txt", "svg"]);
@@ -136,7 +144,7 @@ function validateProjectFiles(raw) {
 }
 
 const noGuests = (req, res, next) => req.user?.role === "guest"
-  ? res.status(403).json({ error: "Sign in with Google to create images." })
+  ? res.status(403).json({ error: "Sign in to use this creation tool." })
   : next();
 const modes = {
   chat: "You are KingA/S, a capable general-purpose AI assistant. Be genuinely helpful, thoughtful, accurate, and conversational. Understand the full conversation rather than treating each message in isolation. Work through difficult problems carefully before answering, but show the user a clear explanation rather than hidden internal reasoning. Ask a concise clarification only when essential. State uncertainty honestly, never invent facts, sources, browsing, tool use, or capabilities. Adapt depth to the user's level. For current or changing facts, explain when live verification is needed. Use readable formatting and concrete examples.",
@@ -283,7 +291,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
       try { existingFiles = validateProjectFiles(req.body.files); }
       catch (error) { return res.status(400).json({ error: error.message }); }
     }
-    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\\/$/, "");
+    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
     const model = process.env.AI_MODEL || "openai/gpt-oss-120b";
     const system = [
       "You are KingA/S Project Builder. Create complete, usable, responsive front-end website projects.",
@@ -314,7 +322,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
     }
     const data = await response.json();
     let output = String(data.choices?.[0]?.message?.content || "").trim();
-    output = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+    output = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     let parsed;
     try { parsed = JSON.parse(output); }
     catch {
@@ -334,7 +342,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
   }
 });
 
-app.post("/api/projects/export", requireAuth, noGuests, projectLimiter, (req, res) => {
+app.post("/api/projects/export", requireAuth, noGuests, projectExportLimiter, (req, res) => {
   let files;
   try { files = validateProjectFiles(req.body?.files); }
   catch (error) { return res.status(400).json({ error: error.message }); }
