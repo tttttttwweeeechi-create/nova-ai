@@ -822,7 +822,7 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
       }
       const data = await completion.response.json().catch(() => ({}));
       const answer = String(data.choices?.[0]?.message?.content || "").trim();
-      const sources = [...answer.matchAll(/https?:\\/\\/[^\\s)\\]}>]+/g)]
+      const sources = [...answer.matchAll(/https?:\/\/[^\s)\]}>]+/g)]
         .map(match => ({ title: match[0], url: match[0] }));
       recordAdminDiagnostic("web_test_groq", answer ? "Groq native browser search returned a completed answer." : "Groq browser search returned no answer.", answer ? 200 : 502, completion.model);
       return res.json({
@@ -1192,9 +1192,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       // Adapt Groq's completed browser-search response to the app's existing
       // streaming protocol, in small pieces so the current chat UI stays intact.
       for (let offset = 0; offset < answer.length; offset += 1200) {
-        res.write("data: " + JSON.stringify({ delta: answer.slice(offset, offset + 1200) }) + "\\n\\n");
+        res.write("data: " + JSON.stringify({ delta: answer.slice(offset, offset + 1200) }) + "\n\n");
       }
-      res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\\n\\n");
+      res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
       res.end();
       return;
     }
