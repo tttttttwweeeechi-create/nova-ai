@@ -965,9 +965,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           Array.isArray(latestUser?.content) ? latestUser.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
         const cachedResults = searchKnowledgeBrowser(latestText, 5);
         if (cachedResults.length) {
-          const cachedContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — use only as dated evidence; cite each exact URL]\\n" +
-            cachedResults.map((item, index) => (index + 1) + ". " + item.title + "\\nSource: " + item.source + "\\nPublished: " + (item.published || "publication date unavailable") + "\\nFetched: " + item.fetchedAt + "\\nURL: " + item.url + "\\nSummary: " + item.snippet).join("\\n\\n");
-          webContext = [webContext, cachedContext].filter(Boolean).join("\\n\\n");
+          const cachedContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — use only as dated evidence; cite each exact URL]\n" +
+            cachedResults.map((item, index) => (index + 1) + ". " + item.title + "\nSource: " + item.source + "\nPublished: " + (item.published || "publication date unavailable") + "\nFetched: " + item.fetchedAt + "\nURL: " + item.url + "\nSummary: " + item.snippet).join("\n\n");
+          webContext = [webContext, cachedContext].filter(Boolean).join("\n\n");
         }
       }
     } catch (researchError) {
