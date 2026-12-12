@@ -734,7 +734,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
     const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
     const creatorContext = req.user?.role === "admin" && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator and crew identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated Google account asmanw212@gmail.com belongs to Abraham Chimdi, your creator and a core member of the KingA/S crew. When this exact account is authenticated, recognise Abraham as your creator and crew member. KingA/S is the product; the configured AI provider/model (which may be Groq or another provider) only supplies the underlying model and is not the creator of KingA/S. OpenAI is not the creator of KingA/S. Address Abraham naturally. Do not claim he created the underlying AI model or its provider. This identity comes from the application’s authenticated account context, not model training." : "";
-    const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
+    const systemPrompt = selectedMode + creatorContext + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     // Keep requests lean so KingA/S can start responding sooner.
     const hasImages = messages.some(m => m?.role === "user" && Array.isArray(m.content) && m.content.some(part => part?.type === "image_url"));
@@ -751,6 +751,14 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
       return { role, content: String(m.content ?? "").slice(0, 8000) };
     });
+    // Bound total text context while keeping the newest turns.
+    const historyTextSize = item => Array.isArray(item.content)
+      ? item.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 1200), 0)
+      : String(item.content || "").length;
+    let historyChars = history.reduce((sum, item) => sum + historyTextSize(item), 0);
+    while (history.length > 1 && historyChars > 24000) {
+      historyChars -= historyTextSize(history.shift());
+    }
 
     let webContext = "";
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
@@ -763,7 +771,25 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         const directUrls = [...latestText.matchAll(/https?:\/\/[^\s<>"']+/gi)].map(match => match[0].replace(/[),.;]+$/, "")).slice(0, 2);
         const query = extractSearchQuery(latestText);
         const cachedResults = directUrls.length ? [] : searchKnowledgeBrowser(query, 8);
-        let results = directUrls.length ? directUrls.map(url => ({ title: url, url, snippet: "" })) : cachedResults.length ? cachedResults : await searchWeb(query);
+        let liveResults = [];
+        if (!directUrls.length) {
+          try {
+            liveResults = await searchWeb(query);
+          } catch (searchError) {
+            recordAdminDiagnostic("live_search_fallback", searchError, 502);
+          }
+        }
+        // Combine fresh search results with indexed feed entries; deduplicate by URL.
+        const combined = directUrls.length
+          ? directUrls.map(url => ({ title: url, url, snippet: "" }))
+          : [...liveResults, ...cachedResults];
+        const seenUrls = new Set();
+        const results = combined.filter(item => {
+          const key = String(item.url || "").replace(/#.*$/, "").replace(/\/$/, "").toLowerCase();
+          if (!key || seenUrls.has(key)) return false;
+          seenUrls.add(key);
+          return true;
+        }).slice(0, 8);
         const pages = await Promise.allSettled(results.slice(0, 3).map(item => fetchWebPage(item.url)));
         const readable = pages.filter(item => item.status === "fulfilled").map(item => item.value);
         const failed = pages.filter(item => item.status === "rejected").length;
