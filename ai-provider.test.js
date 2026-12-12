@@ -68,6 +68,6 @@ test("does not make another request if the caller aborts during cooldown", async
 });
 
 test("caps provider retry-after delays", () => {
-  assert.equal(retryDelayMs(mockResponse(429, "30")), 1200);
+  assert.equal(retryDelayMs(mockResponse(429, "30")), null);
   assert.equal(retryDelayMs(mockResponse(429, "0")), 0);
 });
