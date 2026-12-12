@@ -37,7 +37,7 @@ When `AI_PROVIDER=openai`, KingA/S uses the OpenAI Responses API at `https://api
 5. Run `npm start` and open the hosted HTTPS URL.
 
 ## Render setup
-Keep `AI_API_KEY`, Google credentials, database connection strings, and image-provider credentials private in Render's Environment settings. Never commit real secrets.
+Keep `AI_API_KEY`, `OPENAI_API_KEY`, Google credentials, database connection strings, and image-provider credentials private in Render's Environment settings. Never commit real secrets.
 
 ## Notes
 - Cloud learning memory is scoped to the signed-in account and is retrieved only when relevant.
