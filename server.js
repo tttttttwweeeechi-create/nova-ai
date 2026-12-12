@@ -800,7 +800,7 @@ app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
 });
 
 app.get("/api/browser/status", requireAuth, (_req, res) => {
-  res.json({ name: "KingA/S Knowledge Browser", itemsIndexed: knowledgeBrowser.items.length, sources: knowledgeBrowser.sources.map(source => source.name), lastRefresh: knowledgeBrowser.lastRefresh, refreshing: knowledgeBrowser.refreshing, lastError: knowledgeBrowser.lastError, refreshIntervalSeconds: 60, storage: "in-memory cache; clears when the server restarts" });
+  res.json({ name: "KingA/S Knowledge Browser", itemsIndexed: knowledgeBrowser.items.length, sources: knowledgeBrowser.sources.map(source => source.name), lastRefresh: knowledgeBrowser.lastRefresh, refreshing: knowledgeBrowser.refreshing, lastError: knowledgeBrowser.lastError, refreshIntervalSeconds: 300, storage: "in-memory cache; clears when the server restarts" });
 });
 app.get("/api/browser/search", requireAuth, (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 300);
@@ -958,6 +958,17 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         const detail = research.diag.join("; ").slice(0, 500);
         recordAdminDiagnostic("web_research_diagnostic", detail, 502);
         console.warn("[KingA/S] web research diagnostic:", detail);
+      }
+      if (wantsWebSearch) {
+        const latestUser = [...messages].reverse().find(message => message?.role === "user");
+        const latestText = typeof latestUser?.content === "string" ? latestUser.content :
+          Array.isArray(latestUser?.content) ? latestUser.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
+        const cachedResults = searchKnowledgeBrowser(latestText, 5);
+        if (cachedResults.length) {
+          const cachedContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — use only as dated evidence; cite each exact URL]\\n" +
+            cachedResults.map((item, index) => (index + 1) + ". " + item.title + "\\nSource: " + item.source + "\\nPublished: " + (item.published || "publication date unavailable") + "\\nFetched: " + item.fetchedAt + "\\nURL: " + item.url + "\\nSummary: " + item.snippet).join("\\n\\n");
+          webContext = [webContext, cachedContext].filter(Boolean).join("\\n\\n");
+        }
       }
     } catch (researchError) {
       wantsWebSearch = true;
