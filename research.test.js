@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage, extractPublishedDate } from "./research.js";
+import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage, extractPublishedDate, diversifySearchResults } from "./research.js";
 
 test("research search query removes output instructions", async () => {
   const { researchQueryForMessage } = await import("./research.js");
@@ -48,4 +48,18 @@ test("a previous web request does not force later ordinary messages to browse", 
 test("extracts publication dates only from explicit page metadata", () => {
   assert.equal(extractPublishedDate('<meta property="article:published_time" content="2026-12-11T10:00:00Z">'), "2026-12-11");
   assert.equal(extractPublishedDate("<html><title>AI news</title></html>"), null);
+});
+
+test("search candidates are diversified across providers and publishers", () => {
+  const items = [
+    { provider: "Google News RSS", url: "https://a.example/story/1" },
+    { provider: "Google News RSS", url: "https://a.example/story/2" },
+    { provider: "Bing RSS", url: "https://b.example/article/1" },
+    { provider: "DuckDuckGo", url: "https://c.example/post/1" }
+  ];
+  const result = diversifySearchResults(items);
+  assert.equal(result[0].url, "https://a.example/story/1");
+  assert.equal(result[1].url, "https://b.example/article/1");
+  assert.equal(result[2].url, "https://c.example/post/1");
+  assert.equal(result[3].url, "https://a.example/story/2");
 });
