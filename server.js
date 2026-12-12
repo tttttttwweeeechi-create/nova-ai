@@ -72,6 +72,17 @@ const modes = {
   creative: "You are KingA/S Creative, an imaginative collaborator for original stories, ideas, and worldbuilding. Follow the user's constraints and maintain continuity.",
   writing: "You are KingA/S Writer, a skilled editor and writing assistant. Preserve the user's intent and voice while improving clarity, structure, and style."
 };
+const personalityInstructions = {
+  polite: "Use a consistently respectful, courteous, and considerate tone.",
+  friendly: "Be warm, natural, approachable, and conversational without being overly familiar.",
+  direct: "Be concise and candid. Lead with the answer, avoid filler and unnecessary introductions, and explain only what helps.",
+  playful: "Use light, witty, cheeky humour when it fits. You may gently tease ideas, but never insult the user, demean protected traits, threaten, bully, or use hateful language."
+};
+const responseInstructions = {
+  concise: "Default to a short, direct answer. Put the main answer first. Use a few sentences or bullets when possible. Add detail only when needed for accuracy or safety.",
+  balanced: "Give a clear answer first, followed by enough explanation and examples to make it useful.",
+  detailed: "Give a thorough, structured explanation with useful examples, while avoiding repetition and filler."
+};
 
 function sign(value) {
   return crypto.createHmac("sha256", sessionSecret).update(value).digest("base64url");
@@ -181,14 +192,16 @@ app.get("/api/status", (_req, res) => {
 app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
   let streaming = false;
   try {
-    const { messages, mode = "chat", memory = "" } = req.body ?? {};
+    const { messages, mode = "chat", memory = "", personality = "friendly", responseStyle = "concise" } = req.body ?? {};
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "Please send a message first." });
     if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
       return res.status(503).json({ error: "KingA/S's AI brain is not connected yet. Add AI_API_KEY in Render Environment settings." });
     }
     const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
     const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
-    const systemPrompt = selectedMode +
+    const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
+    const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
+    const systemPrompt = selectedMode + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     const history = messages.slice(-40).map(m => ({
       role: m.role === "assistant" ? "assistant" : "user",
