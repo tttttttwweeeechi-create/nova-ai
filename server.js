@@ -1187,7 +1187,7 @@ app.get("/api/media/config", (_req, res) => {
 async function improveImagePrompt(original) {
   if (!activeAiApiKey() || activeAiApiKey().startsWith("YOUR_PRIVATE_")) return original;
   try {
-    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
+    const base = activeAiBaseUrl();
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
