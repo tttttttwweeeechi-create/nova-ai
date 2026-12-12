@@ -243,7 +243,7 @@ async function search(query, signal) {
       const results = await provider.run();
       addResults(results, provider.name);
       if (!results.length) failures.push(provider.name + ": no results");
-      if (collected.length >= 5) return collected.slice(0, 10);
+
     } catch (error) {
       if (signal?.aborted) throw error;
       failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
@@ -297,7 +297,7 @@ async function search(query, signal) {
       const results = normalize(provider.parse(body));
       if (results.length) {
         addResults(results, provider.name);
-        if (collected.length >= 5) return collected.slice(0, 10);
+
       } else {
         failures.push(provider.name + ": no parseable results");
       }
@@ -306,9 +306,41 @@ async function search(query, signal) {
       failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
     }
   }
-  if (collected.length) return collected.slice(0, 10);
+  if (collected.length) return diversifySearchResults(collected).slice(0, 30);
   throw new Error("All live search providers failed (" + failures.join("; ") + ")");
 }
+export function diversifySearchResults(items) {
+  const groups = new Map();
+  for (const item of items || []) {
+    const provider = item.provider || "Other";
+    if (!groups.has(provider)) groups.set(provider, []);
+    groups.get(provider).push(item);
+  }
+  const output = [];
+  const providers = [...groups.keys()];
+  let index = 0;
+  while (providers.some(provider => groups.get(provider).length > 0)) {
+    for (const provider of providers) {
+      const item = groups.get(provider)[index];
+      if (item) output.push(item);
+    }
+    index++;
+  }
+  // Keep the first result from each publisher ahead of repeat coverage.
+  const seenHosts = new Set();
+  const diversified = [];
+  const remainder = [];
+  for (const item of output) {
+    let host = "";
+    try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\\./, ""); } catch {}
+    if (host && !seenHosts.has(host)) {
+      seenHosts.add(host);
+      diversified.push(item);
+    } else remainder.push(item);
+  }
+  return [...diversified, ...remainder];
+}
+
 export function detectResearchIntent(message) {
   const text = String(message || "").trim();
   if (!text) return false;
