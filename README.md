@@ -11,7 +11,7 @@ KingA/S is a mobile-friendly AI assistant with General, Coding, Study, Research,
 - Server-side AI provider connection; API keys stay off the frontend
 - API status indicator
 
-## Run locally or deploy
+## Image and video generation\n- Uses fal Model APIs through a server-side proxy. Set `FAL_KEY` privately in Render; never expose it in browser code or GitHub.\n- Default image model: `fal-ai/nano-banana-2`. Default video model: `wan/v2.6/text-to-video`. Both can be overridden with `FAL_IMAGE_MODEL` and `FAL_VIDEO_MODEL`.\n- Media generation is pay-per-use through fal. Check current model pricing and account limits before generating. Generated media URLs may expire according to provider retention settings.\n\n## Run locally or deploy
 1. Use Node.js 18 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
