@@ -136,14 +136,26 @@ if (!sessionSecret) throw new Error("SESSION_SECRET required");
 const googleClient = new OAuth2Client();
 
 app.set("trust proxy", 1);
-const authLimiter = rateLimit({
+// Google verification is rate-limited separately from guest startup. A burst of
+// guest-session retries must never lock a real Google sign-in (or vice versa).
+const googleAuthLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: (_req, res) => {
-    recordAdminDiagnostic("auth_throttle", "Sign-in protection activated");
-    res.status(429).json({ error: "Please wait a moment before trying to sign in again." });
+    recordAdminDiagnostic("google_auth_throttle", "Google sign-in protection activated");
+    res.status(429).json({ error: "Too many Google sign-in attempts. Please wait a little and try again." });
+  }
+});
+const guestSessionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    recordAdminDiagnostic("guest_session_throttle", "Guest session protection activated");
+    res.status(429).json({ error: "Too many guest-session attempts. Please wait a moment and try again." });
   }
 });
 // Signed-in users are limited independently. Guests share an IP bucket so
@@ -644,13 +656,15 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/api/config", (_req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "" });
 });
 app.get("/api/me", (req, res) => {
+  res.set("Cache-Control", "no-store");
   const session = getSession(req);
   res.json({ signedIn: Boolean(session), user: session ? { email: session.email, name: session.name, picture: session.picture, role: session.role, creator: session.role === "admin" && String(session.email || "").toLowerCase() === CREATOR_EMAIL, creatorName: session.role === "admin" && String(session.email || "").toLowerCase() === CREATOR_EMAIL ? CREATOR_NAME : null } : null });
 });
-app.post("/api/auth/google", authLimiter, async (req, res) => {
+app.post("/api/auth/google", googleAuthLimiter, async (req, res) => {
   try {
     const credential = String(req.body?.credential || "");
     const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -675,12 +689,20 @@ app.post("/api/auth/google", authLimiter, async (req, res) => {
     res.status(502).json({ error: "Google sign-in could not be reached. Please try again." });
   }
 });
-app.post("/api/auth/guest", authLimiter, (_req, res) => {
+app.post("/api/auth/guest", guestSessionLimiter, (req, res) => {
+  // Reuse a valid guest cookie instead of minting a new session on every reload.
+  const existing = getSession(req);
+  if (existing?.role === "guest" && existing.email) {
+    return res.json({ signedIn: true, user: {
+      email: existing.email, name: existing.name || "Guest", picture: "", role: "guest"
+    } });
+  }
   const email = "guest-" + crypto.randomUUID() + "@guest.kingas.local";
   const data = { email, name: "Guest", picture: "", role: "guest", exp: Date.now() + 24 * 60 * 60 * 1000 };
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   const token = payload + "." + sign(payload);
   res.setHeader("Set-Cookie", COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400");
+  res.set("Cache-Control", "no-store");
   res.json({ signedIn: true, user: { email, name: data.name, picture: "", role: "guest" } });
 });
 app.post("/api/logout", (_req, res) => {
