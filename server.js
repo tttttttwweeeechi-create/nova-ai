@@ -547,14 +547,14 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
     }
 
-    const requestModel = hasImages ? (process.env.AI_VISION_MODEL || "qwen/qwen3.8-27b") : (process.env.AI_MODEL || "openai/gpt-oss-120b");
+    const webInstruction = wantsWebSearch ? "\n\nWeb access instructions: This application has live web-search and webpage-reading capability. The server attempted the requested search for this turn. " + (webContext.includes("Live web research.") ? "Usable live page text is included below. You MUST use it to answer, cite source URLs, and NEVER claim you lack internet access or live browsing. " : webContext.includes("Search found links") ? "Search links were found but their pages could not be read. Say that clearly, show available links, and do not claim you have no web access. " : "The search failed this time. Say the search failed temporarily; do not claim the application never has internet access. ") + "Never invent search results, page contents, dates, or citations." : "";\n    const requestModel = hasImages ? (process.env.AI_VISION_MODEL || "qwen/qwen3.8-27b") : (process.env.AI_MODEL || "openai/gpt-oss-120b");
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(120000),
       body: JSON.stringify({
         model: requestModel,
-        messages: [{ role: "system", content: systemPrompt + webContext }, ...history],
+        messages: [{ role: "system", content: systemPrompt + webInstruction + webContext }, ...history],
         max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
         temperature: 0.55,
         stream: true
