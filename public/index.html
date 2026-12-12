@@ -611,9 +611,11 @@ function previewBuilder(){
  const css=builderFiles.filter(file=>file.path.endsWith(".css")).map(file=>file.content).join("\n");
  const js=builderFiles.filter(file=>file.path.endsWith(".js")).map(file=>file.content).join("\n");
  let source=htmlFile.content;
- source=source.replace(/<link\b[^>]*href=["'](?:\.\/)?style\.css["'][^>]*>/gi,"");
- source=source.replace(/<script\b[^>]*src=["'](?:\.\/)?script\.js["'][^>]*>\s*<\/script>/gi,"");
+ source=source.replace(/<link\b(?=[^>]*rel=["'][^"']*stylesheet[^"']*["'])[^>]*>/gi,"");
+ source=source.replace(/<script\b(?=[^>]*src=)[^>]*>\s*<\/script>/gi,"");
  const policy="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">";
+ if(/<head[^>]*>/i.test(source))source=source.replace(/<head[^>]*>/i,match=>match+policy);
+ else source=source.replace(/<html[^>]*>/i,match=>match+"<head>"+policy+"</head>");
  source=source.replace(/<head[^>]*>/i,match=>match+policy);
  if(css)source=source.replace(/<\/head>/i,"<style>"+css.replace(/<\/style/gi,"<\\/style")+"</style></head>");
  if(js)source=source.replace(/<\/body>/i,"<script>"+js.replace(/<\/script/gi,"<\\/script")+"</script></body>");
