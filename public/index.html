@@ -400,7 +400,8 @@ body.light-theme .sub{color:#656d7b!important}
 <article class="admin-card"><span class="admin-icon">▶</span><div class="admin-label">Video generation</div><strong id="adminVideoStatus">Checking…</strong><p>Provider integration status</p></article>
 <article class="admin-card"><span class="admin-icon">G</span><div class="admin-label">Google sign-in</div><strong id="adminGoogleStatus">Checking…</strong><p>Identity sign-in configuration</p></article>
 </div>
-<div class="admin-section"><h3>System information</h3><div class="admin-info"><span>Administrator account</span><strong id="adminEmail">—</strong></div><div class="admin-info"><span>AI provider</span><strong id="adminProvider">—</strong></div><div class="admin-info"><span>Server uptime</span><strong id="adminUptime">—</strong></div></div>\n<div class="admin-section"><h3>Private AI diagnostics</h3><p class="admin-muted">Provider errors and service incidents are visible only in this administrator dashboard. Recent entries are temporary and clear when the server restarts.</p><div id="adminDiagnostics" class="admin-muted" aria-live="polite">No recent issues recorded.</div></div>
+<div class="admin-section"><h3>System information</h3><div class="admin-info"><span>Administrator account</span><strong id="adminEmail">—</strong></div><div class="admin-info"><span>AI provider</span><strong id="adminProvider">—</strong></div><div class="admin-info"><span>Server uptime</span><strong id="adminUptime">—</strong></div></div>\n<div class="admin-section" id="adminUsageSection" hidden><h3>AI usage &amp; cost monitor</h3><p class="admin-muted">Owner-only totals for the last 30 days. Token counts are marked as provider-reported or estimated. Dollar costs appear only when the matching provider rates are configured in Render.</p><div class="admin-grid"><article class="admin-card"><div class="admin-label">AI requests</div><strong id="usageRequests">—</strong><p id="usageSuccess">Waiting for usage data</p></article><article class="admin-card"><div class="admin-label">Input + output tokens</div><strong id="usageTokens">—</strong><p id="usageTokenSource">Provider-reported and estimated</p></article><article class="admin-card"><div class="admin-label">Estimated provider cost</div><strong id="usageCost">Not calculated</strong><p id="usageCostNote">Pricing rates not configured</p></article></div><div class="admin-info"><span>Usage by model and feature</span><strong id="usageGroups">Loading…</strong></div><div id="usageGroupList" class="admin-muted"></div><div class="admin-info"><span>Usage by account</span><strong id="usageAccounts">Loading…</strong></div><div id="usageAccountList" class="admin-muted"></div><div id="adminUsageStatus" class="admin-muted" aria-live="polite"></div></div>
+<div class="admin-section"><h3>Private AI diagnostics</h3><p class="admin-muted">Provider errors and service incidents are visible only in this administrator dashboard. Recent entries are temporary and clear when the server restarts.</p><div id="adminDiagnostics" class="admin-muted" aria-live="polite">No recent issues recorded.</div></div>
 <div class="admin-section"><h3>Configuration</h3><p class="admin-muted">API keys and secrets are never displayed here. Manage private environment variables securely in Render.</p><a class="admin-link" href="https://dashboard.render.com/" target="_blank" rel="noopener">Open Render environment settings ↗</a></div>
 <div class="admin-section" id="adminManagementSection" hidden><h3>Admin management</h3><p class="admin-muted">Add verified Google email accounts as administrators. All admins receive free access. Only the owner can manage this list.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="newAdminEmail" type="email" autocomplete="email" placeholder="name@example.com" style="flex:1;min-width:180px;padding:11px;border:1px solid #39435e;border-radius:10px;background:#0b1120;color:#fff"><button class="admin-refresh" id="addAdminButton" type="button">Add admin</button></div><div id="adminManageStatus" class="admin-muted" aria-live="polite"></div><div id="adminList" class="admin-muted">Loading admin accounts…</div></div><div class="admin-section"><h3>Admin access</h3><p class="admin-muted">Administrator status is checked against the server database. Admin accounts are exempt from subscription charges. Google sign-in does not grant access to your Gmail inbox.</p></div>
 <div class="admin-foot" id="adminDetails">Loading administrator status…</div>
@@ -632,7 +633,7 @@ async function loadAdmin(){
     $("#adminUptime").textContent=hours+"h "+minutes+"m";
     const manageSection=$("#adminManagementSection");
     manageSection.hidden=d.adminRole!=="owner";
-    if(d.adminRole==="owner") await loadAdminAccounts();
+    if(d.adminRole==="owner"){ await loadAdminAccounts(); await loadAdminUsage(); }\n    else $("#adminUsageSection").hidden=true;
     const diagnosticsResponse=await fetch("/api/admin/diagnostics",{cache:"no-store"});
     const diagnosticsData=await diagnosticsResponse.json();
     if(!diagnosticsResponse.ok)throw Error("Could not load private diagnostics.");
@@ -651,6 +652,42 @@ async function loadAdmin(){
     });
     $("#adminDetails").textContent="System status updated successfully.";
   }catch(e){$("#adminDetails").textContent=e.message}
+}
+async function loadAdminUsage(){
+  const section=$("#adminUsageSection"),status=$("#adminUsageStatus");
+  if(!section)return;
+  section.hidden=false;status.textContent="Loading usage totals…";
+  try{
+    const response=await fetch("/api/admin/usage?days=30",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||"Could not load AI usage.");
+    const t=data.totals||{};
+    const number=value=>Number(value||0).toLocaleString();
+    $("#usageRequests").textContent=number(t.requests);
+    $("#usageSuccess").textContent=number(t.successful_requests)+" successful · "+number(t.failed_requests)+" failed";
+    $("#usageTokens").textContent=number(Number(t.input_tokens||0)+Number(t.output_tokens||0));
+    $("#usageTokenSource").textContent=number(t.provider_usage_requests)+" provider-reported request(s); remaining counts estimated";
+    const costed=Number(t.costed_requests||0),total=Number(t.requests||0);
+    $("#usageCost").textContent=costed?("$"+Number(t.estimated_cost_usd||0).toFixed(4)):"Not calculated";
+    $("#usageCostNote").textContent=!costed?"Add provider pricing rates in Render to calculate costs":costed<total?costed+" of "+total+" requests have configured cost rates":"Estimated from configured provider rates";
+    $("#usageGroups").textContent=(data.groups||[]).length+" model/feature group(s)";
+    const groupList=$("#usageGroupList");groupList.textContent="";
+    (data.groups||[]).forEach(item=>{
+      const row=document.createElement("div");row.className="admin-info";
+      const left=document.createElement("span");left.textContent=item.feature+" · "+item.provider+" · "+item.model;
+      const right=document.createElement("strong");right.textContent=number(item.requests)+" req · "+number(Number(item.input_tokens||0)+Number(item.output_tokens||0))+" tokens"+(Number(item.costed_requests||0)?" · $"+Number(item.estimated_cost_usd||0).toFixed(4):"");
+      row.append(left,right);groupList.append(row);
+    });
+    $("#usageAccounts").textContent=(data.accounts||[]).length+" account(s)";
+    const accountList=$("#usageAccountList");accountList.textContent="";
+    (data.accounts||[]).forEach(item=>{
+      const row=document.createElement("div");row.className="admin-info";
+      const left=document.createElement("span");left.textContent=item.email;
+      const right=document.createElement("strong");right.textContent=number(item.requests)+" req · "+number(item.total_tokens)+" tokens"+(Number(item.estimated_cost_usd||0)?" · $"+Number(item.estimated_cost_usd).toFixed(4):"");
+      row.append(left,right);accountList.append(row);
+    });
+    status.textContent="Showing the last "+data.days+" days. Estimates are not invoices; missing rates or provider token reports are clearly identified.";
+  }catch(error){status.textContent=error.message}
 }
 async function loadAdminAccounts(){
   const list=$("#adminList"),status=$("#adminManageStatus");
