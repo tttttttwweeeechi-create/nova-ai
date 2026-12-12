@@ -6,6 +6,7 @@ import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
+import archiver from "archiver";
 
 dotenv.config();
 const app = express();
@@ -95,6 +96,45 @@ const imageLimiter = rateLimit({
     res.status(429).json({ error: "Image creation is busy right now. Please try again shortly." });
   }
 });
+
+const projectLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 3,
+  keyGenerator: userRateLimitKey,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    recordAdminDiagnostic("project_generation_throttle", "Project generation protection activated");
+    res.status(429).json({ error: "Project creation is busy. Please try again in a little while." });
+  }
+});
+
+function validateProjectFiles(raw) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8) throw new Error("A project must contain between 1 and 8 files.");
+  const allowed = new Set(["html", "css", "js", "json", "md", "txt", "svg"]);
+  const seen = new Set();
+  let total = 0;
+  const files = raw.map(item => {
+    const filePath = String(item?.path || "").trim();
+    const content = String(item?.content ?? "");
+    const parts = filePath.split("/");
+    const extension = filePath.split(".").pop()?.toLowerCase();
+    if (!filePath || filePath.length > 100 || filePath.startsWith("/") || filePath.includes("\\\\") ||
+        parts.some(part => !part || part === "." || part === "..") ||
+        !/^[a-zA-Z0-9._/-]+$/.test(filePath) || !allowed.has(extension)) {
+      throw new Error("The project contains an unsupported file path or file type.");
+    }
+    if (seen.has(filePath)) throw new Error("The project contains duplicate file names.");
+    if (content.length > 20000) throw new Error("A project file is too large.");
+    seen.add(filePath);
+    total += Buffer.byteLength(content, "utf8");
+    return { path: filePath, content };
+  });
+  if (total > 60000) throw new Error("The project is too large to preview or export.");
+  if (!files.some(file => file.path === "index.html")) throw new Error("The project needs an index.html entry file.");
+  return files;
+}
+
 const noGuests = (req, res, next) => req.user?.role === "guest"
   ? res.status(403).json({ error: "Sign in with Google to create images." })
   : next();
@@ -225,6 +265,91 @@ app.get("/api/status", (_req, res) => {
     online: true,
     aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY")
   });
+});
+
+
+app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async (req, res) => {
+  try {
+    if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
+      recordAdminDiagnostic("project_generation_configuration", "AI provider is not configured");
+      return res.status(503).json({ error: "Project creation is temporarily unavailable. Please try again later." });
+    }
+    const prompt = String(req.body?.prompt || "").trim();
+    if (prompt.length < 8 || prompt.length > 1800) {
+      return res.status(400).json({ error: "Describe the website or tool in 8 to 1,800 characters." });
+    }
+    let existingFiles = [];
+    if (req.body?.files !== undefined) {
+      try { existingFiles = validateProjectFiles(req.body.files); }
+      catch (error) { return res.status(400).json({ error: error.message }); }
+    }
+    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\\/$/, "");
+    const model = process.env.AI_MODEL || "openai/gpt-oss-120b";
+    const system = [
+      "You are KingA/S Project Builder. Create complete, usable, responsive front-end website projects.",
+      "Return ONLY valid JSON, with this exact shape: {\"files\":[{\"path\":\"index.html\",\"content\":\"...\"}]}",
+      "Include index.html and any needed style.css and script.js. Use semantic HTML, polished CSS, accessible controls, mobile-first responsive layout, and working client-side interactions.",
+      "Do not use external libraries, CDNs, remote images, remote fonts, server APIs, network requests, eval, dynamic imports, or external resources. Use inline SVG or CSS for simple graphics.",
+      "Do not include credentials, tracking, analytics, payment collection, login credential capture, or code that exfiltrates user data. Never create malware, phishing pages, credential harvesters, or harmful code.",
+      "The preview runs inside a browser sandbox with network access blocked. Make the project work offline.",
+      "Keep the complete project to at most 8 files and 60 KB total. Use only html, css, js, json, md, txt, and svg files. The entry file must be index.html.",
+      "For an update request, preserve the existing project's purpose and improve the supplied files rather than starting over. Fix bugs and return the complete updated file set."
+    ].join(" ");
+    const userContent = JSON.stringify({ request: prompt, existingProject: existingFiles.length ? existingFiles : undefined });
+    const response = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: system }, { role: "user", content: userContent }],
+        max_completion_tokens: 5000,
+        temperature: 0.25
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "Project provider request failed.");
+      recordAdminDiagnostic("project_generation_provider_error", detail.slice(0, 1000), response.status, model);
+      return res.status(response.status === 429 ? 503 : 502).json({ error: "KingA/S couldn't build that project just now. Please try again." });
+    }
+    const data = await response.json();
+    let output = String(data.choices?.[0]?.message?.content || "").trim();
+    output = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+    let parsed;
+    try { parsed = JSON.parse(output); }
+    catch {
+      recordAdminDiagnostic("project_generation_invalid_output", "The AI returned invalid project JSON", 502, model);
+      return res.status(502).json({ error: "KingA/S couldn't organize the generated files. Please try again." });
+    }
+    let files;
+    try { files = validateProjectFiles(parsed.files); }
+    catch (error) {
+      recordAdminDiagnostic("project_generation_validation", error.message, 502, model);
+      return res.status(502).json({ error: "The generated project needs another attempt. Please try again." });
+    }
+    return res.json({ files, previewAvailable: true });
+  } catch (error) {
+    recordAdminDiagnostic("project_generation_error", error, null, process.env.AI_MODEL || "openai/gpt-oss-120b");
+    return res.status(502).json({ error: "KingA/S couldn't create that project just now. Please try again." });
+  }
+});
+
+app.post("/api/projects/export", requireAuth, noGuests, projectLimiter, (req, res) => {
+  let files;
+  try { files = validateProjectFiles(req.body?.files); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  const safeName = String(req.body?.name || "kingas-project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "kingas-project";
+  const archive = archiver("zip", { zlib: { level: 8 } });
+  archive.on("error", error => {
+    recordAdminDiagnostic("project_export_error", error);
+    if (!res.headersSent) res.status(500).json({ error: "The project download could not be prepared." });
+    else res.destroy(error);
+  });
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", 'attachment; filename="' + safeName + '.zip"');
+  archive.pipe(res);
+  files.forEach(file => archive.append(file.content, { name: file.path }));
+  archive.finalize();
 });
 
 app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
