@@ -173,7 +173,7 @@ app.post("/api/media/generate", async (req, res) => {
       return res.status(503).json({ error: "Your Cloudflare Account ID in Render looks invalid. Copy the 32-character Account ID from your Cloudflare dashboard and update CLOUDFLARE_ACCOUNT_ID. Do not share your API token." });
     }
     const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
-      accountId + "/ai/run/" + encodeURIComponent(CLOUDFLARE_IMAGE_MODEL);
+      accountId + "/ai/run/" + CLOUDFLARE_IMAGE_MODEL;
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
