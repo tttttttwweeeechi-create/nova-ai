@@ -685,7 +685,8 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
       body: JSON.stringify({
         model,
         messages: [{ role: "system", content: system }, { role: "user", content: userContent }],
-        max_completion_tokens: 5000,
+        max_completion_tokens: Number(process.env.PROJECT_MAX_COMPLETION_TOKENS) || 16000,
+        reasoning_effort: process.env.AI_REASONING_EFFORT || "medium",
         temperature: 0.25
       })
     });
@@ -843,7 +844,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       body: JSON.stringify({
         model: requestModel,
         messages: providerMessages,
-        max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
+        max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 4096,
+        reasoning_effort: process.env.AI_REASONING_EFFORT || "medium",
         temperature: 0.55,
         stream: true
       })
