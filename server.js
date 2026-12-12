@@ -11,6 +11,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import pg from "pg";
 import { researchForMessage, getAvailableSearchProviders } from "./research.js";
+import { fetchChatCompletion } from "./ai-provider.js";
 
 dotenv.config();
 const app = express();
@@ -975,7 +976,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       return res.status(response.status === 429 ? 503 : 502).json({ error: userMessage });
     }
     if (!response.body) {
-      recordAdminDiagnostic("chat_stream_unavailable", "AI provider response body was missing", response.status, requestModel);
+      recordAdminDiagnostic("chat_stream_unavailable", "AI provider response body was missing", response.status, activeModel);
       return res.status(502).json({ error: "KingA/S couldn't start that reply. Please try again." });
     }
     streaming = true;
