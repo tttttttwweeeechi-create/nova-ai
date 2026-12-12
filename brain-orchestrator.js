@@ -89,24 +89,25 @@ export function extractCalculation(message) {
 
 export function createBrainPlan({ message = "", hasImages = false, needsWebResearch = false } = {}) {
   const intent = classifyIntent(message);
+  const route = needsWebResearch && intent.route === "general" ? "research" : intent.route;
   const calculation = extractCalculation(message);
   const tools = [];
   if (needsWebResearch) tools.push("web_research");
   if (calculation) tools.push("safe_calculator");
   if (hasImages) tools.push("image_understanding");
   const steps = [];
-  if (intent.route === "research" || needsWebResearch) {
+  if (route === "research" || needsWebResearch) {
     steps.push("Identify the exact question and freshness requirement.");
     steps.push("Gather relevant sources and separate source claims from verified facts.");
     steps.push("Cross-check important claims and cite only sources actually accessed.");
-  } else if (intent.route === "coding") {
+  } else if (route === "coding") {
     steps.push("Understand the existing interfaces and constraints.");
     steps.push("Choose the smallest safe implementation.");
     steps.push("Check edge cases and run available tests before claiming success.");
-  } else if (intent.route === "planning") {
+  } else if (route === "planning") {
     steps.push("Break the goal into ordered, dependency-aware stages.");
     steps.push("Identify risks, resource limits and measurable completion checks.");
-  } else if (intent.route === "learning") {
+  } else if (route === "learning") {
     steps.push("Explain the core idea in a clear sequence.");
     steps.push("Use a concrete example and correct likely misconceptions.");
   } else {
@@ -114,7 +115,7 @@ export function createBrainPlan({ message = "", hasImages = false, needsWebResea
   }
   if (hasImages) steps.push("Inspect visible image content and state any visual uncertainty.");
   return {
-    route: intent.route,
+    route,
     complex: intent.complex,
     needsWebResearch: Boolean(needsWebResearch),
     hasImages: Boolean(hasImages),
