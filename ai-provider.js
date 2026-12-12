@@ -38,6 +38,7 @@ export async function fetchChatCompletion({
   if (response.status !== 429) {
     return { response, model: primaryModel, usedFallback: false };
   }
+  await response.body?.cancel?.().catch?.(() => {});
 
   // A short retry helps with transient per-minute limits without holding a
   // web request open for long provider cooldown windows.
@@ -48,6 +49,7 @@ export async function fetchChatCompletion({
   if (response.status !== 429 || !fallbackModel || fallbackModel === primaryModel) {
     return { response, model: primaryModel, usedFallback: false };
   }
+  await response.body?.cancel?.().catch?.(() => {});
 
   const fallbackBody = { ...originalBody, model: fallbackModel };
   response = await fetchImpl(url, {
