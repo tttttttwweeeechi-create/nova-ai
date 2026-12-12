@@ -9,6 +9,7 @@ import sharp from "sharp";
 import archiver from "archiver";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import pg from "pg";
 
 dotenv.config();
 const app = express();
@@ -28,6 +29,81 @@ app.get("/kingas-social-preview.png", async (_req, res) => {
     res.status(500).send("Preview image unavailable");
   }
 });
+
+// User-owned learning memory. Entries are isolated by the authenticated account.
+app.get("/api/learning-brain", requireAuth, async (req, res) => {
+  try {
+    await ensureLearningSchema();
+    const result = await learningPool.query(
+      "SELECT entry_id AS id, domain, title, lesson, kind, created_at AS \"createdAt\" FROM learning_brain_entries WHERE user_email = $1 ORDER BY updated_at DESC LIMIT 120",
+      [String(req.user.email).toLowerCase()]
+    );
+    res.set("Cache-Control", "no-store");
+    res.json({ available: true, entries: result.rows });
+  } catch (error) {
+    recordAdminDiagnostic("learning_brain_read", error);
+    res.status(503).json({ available: false, error: "Cloud learning memory is temporarily unavailable." });
+  }
+});
+app.put("/api/learning-brain", requireAuth, async (req, res) => {
+  try {
+    const raw = req.body?.entries;
+    if (!Array.isArray(raw) || raw.length > 120) return res.status(400).json({ error: "Send up to 120 learning entries." });
+    const entries = raw.map(cleanLearningEntry).filter(Boolean);
+    if (entries.length !== raw.length) return res.status(400).json({ error: "One or more learning entries are invalid." });
+    await ensureLearningSchema();
+    const email = String(req.user.email).toLowerCase();
+    await learningPool.query("BEGIN");
+    try {
+      for (const entry of entries) {
+        await learningPool.query(
+          `INSERT INTO learning_brain_entries (user_email, entry_id, domain, title, lesson, kind, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+           ON CONFLICT (user_email, entry_id) DO UPDATE SET
+             domain=EXCLUDED.domain, title=EXCLUDED.title, lesson=EXCLUDED.lesson,
+             kind=EXCLUDED.kind, updated_at=NOW()`,
+          [email, entry.id, entry.domain, entry.title, entry.lesson, entry.kind, entry.createdAt]
+        );
+      }
+      await learningPool.query(
+        `DELETE FROM learning_brain_entries WHERE user_email=$1 AND entry_id NOT IN
+         (SELECT entry_id FROM learning_brain_entries WHERE user_email=$1 ORDER BY updated_at DESC LIMIT 120)`,
+        [email]
+      );
+      await learningPool.query("COMMIT");
+    } catch (error) {
+      await learningPool.query("ROLLBACK");
+      throw error;
+    }
+    res.json({ saved: entries.length });
+  } catch (error) {
+    recordAdminDiagnostic("learning_brain_write", error);
+    res.status(503).json({ error: "Cloud learning memory could not be saved. Your local copy is unchanged." });
+  }
+});
+app.delete("/api/learning-brain/:entryId", requireAuth, async (req, res) => {
+  try {
+    await ensureLearningSchema();
+    await learningPool.query("DELETE FROM learning_brain_entries WHERE user_email=$1 AND entry_id=$2",
+      [String(req.user.email).toLowerCase(), String(req.params.entryId).slice(0,100)]);
+    res.json({ deleted: true });
+  } catch (error) {
+    recordAdminDiagnostic("learning_brain_delete", error);
+    res.status(503).json({ error: "Cloud deletion could not be confirmed." });
+  }
+});
+app.delete("/api/learning-brain", requireAuth, async (req, res) => {
+  try {
+    await ensureLearningSchema();
+    await learningPool.query("DELETE FROM learning_brain_entries WHERE user_email=$1",
+      [String(req.user.email).toLowerCase()]);
+    res.json({ cleared: true });
+  } catch (error) {
+    recordAdminDiagnostic("learning_brain_clear", error);
+    res.status(503).json({ error: "Cloud memory could not be cleared." });
+  }
+});
+
 app.get("/icons/icon-:size.png", async (req, res) => {
   const size = Number(req.params.size);
   if (![192, 512].includes(size)) return res.sendStatus(404);
@@ -504,6 +580,50 @@ function getSession(req) {
     return data;
   } catch { return null; }
 }
+
+const { Pool } = pg;
+const learningPool = process.env.DATABASE_URL ? new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 5,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 8000
+}) : null;
+let learningSchemaPromise = null;
+async function ensureLearningSchema() {
+  if (!learningPool) throw new Error("Persistent learning storage is not connected.");
+  if (!learningSchemaPromise) learningSchemaPromise = learningPool.query(`
+    CREATE TABLE IF NOT EXISTS learning_brain_entries (
+      user_email TEXT NOT NULL,
+      entry_id TEXT NOT NULL,
+      domain VARCHAR(30) NOT NULL DEFAULT 'general',
+      title VARCHAR(100) NOT NULL,
+      lesson VARCHAR(2000) NOT NULL,
+      kind VARCHAR(24) NOT NULL DEFAULT 'lesson',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_email, entry_id)
+    );
+    CREATE INDEX IF NOT EXISTS learning_brain_user_updated_idx
+      ON learning_brain_entries (user_email, updated_at DESC);
+  `).catch(error => { learningSchemaPromise = null; throw error; });
+  await learningSchemaPromise;
+}
+function cleanLearningEntry(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || "").trim().slice(0, 100);
+  const lesson = String(raw.lesson || "").trim().slice(0, 2000);
+  if (!id || !lesson) return null;
+  const allowedKinds = new Set(["lesson", "experience", "image-positive", "image-improve", "coding", "web"]);
+  return {
+    id,
+    domain: String(raw.domain || "general").trim().slice(0, 30) || "general",
+    title: String(raw.title || "Learning note").trim().slice(0, 100) || "Learning note",
+    lesson,
+    kind: allowedKinds.has(raw.kind) ? raw.kind : "lesson",
+    createdAt: Number.isFinite(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : new Date().toISOString()
+  };
+}
+
 function requireAuth(req, res, next) {
   const session = getSession(req);
   if (!session || !session.email) {
