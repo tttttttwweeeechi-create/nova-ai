@@ -276,7 +276,7 @@ app.get("/api/status", (_req, res) => {
 });
 
 
-app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async (req, res) => {
+app.post("/api/projects/generate", requireAuth, projectLimiter, async (req, res) => {
   try {
     if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
       recordAdminDiagnostic("project_generation_configuration", "AI provider is not configured");
@@ -342,7 +342,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
   }
 });
 
-app.post("/api/projects/export", requireAuth, noGuests, projectExportLimiter, (req, res) => {
+app.post("/api/projects/export", requireAuth, projectExportLimiter, (req, res) => {
   let files;
   try { files = validateProjectFiles(req.body?.files); }
   catch (error) { return res.status(400).json({ error: error.message }); }
