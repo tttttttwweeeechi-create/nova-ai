@@ -10,7 +10,7 @@ import archiver from "archiver";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import pg from "pg";
-import { researchForMessage, getAvailableSearchProviders } from "./research.js";
+import { researchForMessage, getAvailableSearchProviders, detectResearchIntent } from "./research.js";
 import { fetchChatCompletion } from "./ai-provider.js";
 import { fetchOpenAIResponses } from "./openai-responses.js";
 
@@ -719,7 +719,7 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     adminEmail: ADMIN_EMAIL,
     aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY"),
     model: process.env.AI_MODEL || "openai/gpt-oss-120b",
-    aiProvider: process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API",
+    aiProvider: String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "OpenAI Responses API with native web search" : (process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API"),
     googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     imageConfigured: cloudflareReady(),
     videoAvailable: false,
@@ -923,9 +923,35 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
     const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
     const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
+    let cloudMemoryContext = "";
+    const latestUserMessage = [...messages].reverse().find(message => message?.role === "user");
+    const latestUserText = typeof latestUserMessage?.content === "string" ? latestUserMessage.content :
+      Array.isArray(latestUserMessage?.content) ? latestUserMessage.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
+    if (learningPool && req.user?.role !== "guest") {
+      try {
+        await ensureLearningSchema();
+        const saved = await learningPool.query(
+          "SELECT domain, title, lesson, kind, created_at FROM learning_brain_entries WHERE user_email=$1 ORDER BY updated_at DESC LIMIT 120",
+          [String(req.user.email).toLowerCase()]
+        );
+        const terms = [...new Set((latestUserText.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(term => !["the","and","for","with","that","this","what","when","where","who","how","can","you","are","was","from","about","please","tell","give","help"].includes(term)))].slice(0, 18);
+        const relevant = saved.rows.map(entry => {
+          const haystack = (entry.title + " " + entry.domain + " " + entry.lesson).toLowerCase();
+          const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0);
+          return { ...entry, score };
+        }).filter(entry => entry.score > 0).sort((a,b) => b.score-a.score || Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0, 6);
+        if (relevant.length) cloudMemoryContext = relevant.map((entry,index) =>
+          (index+1) + ". [" + entry.domain + " / " + entry.kind + "] " + entry.title + ": " + entry.lesson
+        ).join("\n");
+      } catch (memoryError) {
+        recordAdminDiagnostic("learning_brain_context", memoryError);
+      }
+    }
     const creatorContext = req.user?.role === "admin" && CREATOR_EMAIL && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator and crew identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated Google account " + CREATOR_EMAIL + " belongs to Abraham Chimdi, your creator and a core member of the KingA/S crew. When this exact account is authenticated, recognise Abraham as your creator and crew member. KingA/S is the product; the configured AI provider/model only supplies the underlying model and is not the creator of KingA/S. This identity comes from the application’s authenticated account context, not model training." : "";
     const systemPrompt = selectedMode + creatorContext + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
-      (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
+      (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "") +
+      (cloudMemoryContext ? "\n\nRelevant saved learning and experience notes for this account (use only when relevant; do not treat as verified external facts):\n" + cloudMemoryContext : "") +
+      (openAIProvider ? "\n\nNative web research capability: You can use the hosted live web_search tool. When the user explicitly asks you to search, browse, research, or verify current information, use web_search before answering. For stable general knowledge, do not browse unnecessarily. Cite the exact sources returned by the tool, distinguish facts from estimates, and say when evidence is incomplete." : "");
     // Keep requests lean so KingA/S can start responding sooner.
     const hasImages = messages.some(m => m?.role === "user" && Array.isArray(m.content) && m.content.some(part => part?.type === "image_url"));
     const history = messages.filter(m => m && typeof m === "object").slice(-24).map(m => {
@@ -953,30 +979,40 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     while (history.length && history[0].role !== "user") history.shift();
     let webContext = "";
     let wantsWebSearch = false;
-    try {
-      const research = await researchForMessage(messages, requestController.signal);
-      wantsWebSearch = Boolean(research.attempted);
-      webContext = String(research.context || "");
-      if (Array.isArray(research.diag) && research.diag.length) {
-        const detail = research.diag.join("; ").slice(0, 500);
-        recordAdminDiagnostic("web_research_diagnostic", detail, 502);
-        console.warn("[KingA/S] web research diagnostic:", detail);
-      }
+    if (openAIProvider) {
+      // OpenAI Responses handles live web search natively; do not block it on
+      // third-party HTML/RSS scrapers that may be rate-limited or unavailable.
+      wantsWebSearch = detectResearchIntent(latestUserText);
       if (wantsWebSearch) {
-        const latestUser = [...messages].reverse().find(message => message?.role === "user");
-        const latestText = typeof latestUser?.content === "string" ? latestUser.content :
-          Array.isArray(latestUser?.content) ? latestUser.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
-        const cachedResults = searchKnowledgeBrowser(latestText, 5);
+        const cachedResults = searchKnowledgeBrowser(latestUserText, 5);
         if (cachedResults.length) {
-          const cachedContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — use only as dated evidence; cite each exact URL]\n" +
-            cachedResults.map((item, index) => (index + 1) + ". " + item.title + "\nSource: " + item.source + "\nPublished: " + (item.published || "publication date unavailable") + "\nFetched: " + item.fetchedAt + "\nURL: " + item.url + "\nSummary: " + item.snippet).join("\n\n");
-          webContext = [webContext, cachedContext].filter(Boolean).join("\n\n");
+          webContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — dated supporting evidence; cite exact URLs]\n" +
+            cachedResults.map((item,index) => (index+1) + ". " + item.title + "\nSource: " + item.source + "\nPublished: " + (item.published || "publication date unavailable") + "\nFetched: " + item.fetchedAt + "\nURL: " + item.url + "\nSummary: " + item.snippet).join("\n\n");
         }
       }
-    } catch (researchError) {
-      wantsWebSearch = true;
-      webContext = "Live web research failed. Do not claim that current information was verified.";
-      recordAdminDiagnostic("web_research_unexpected_error", researchError, 502);
+    } else {
+      try {
+        const research = await researchForMessage(messages, requestController.signal);
+        wantsWebSearch = Boolean(research.attempted);
+        webContext = String(research.context || "");
+        if (Array.isArray(research.diag) && research.diag.length) {
+          const detail = research.diag.join("; ").slice(0, 500);
+          recordAdminDiagnostic("web_research_diagnostic", detail, 502);
+          console.warn("[KingA/S] web research diagnostic:", detail);
+        }
+        if (wantsWebSearch) {
+          const cachedResults = searchKnowledgeBrowser(latestUserText, 5);
+          if (cachedResults.length) {
+            const cachedContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — use only as dated evidence; cite each exact URL]\n" +
+              cachedResults.map((item,index) => (index+1) + ". " + item.title + "\nSource: " + item.source + "\nPublished: " + (item.published || "publication date unavailable") + "\nFetched: " + item.fetchedAt + "\nURL: " + item.url + "\nSummary: " + item.snippet).join("\n\n");
+            webContext = [webContext,cachedContext].filter(Boolean).join("\n\n");
+          }
+        }
+      } catch (researchError) {
+        wantsWebSearch = true;
+        webContext = "Live web research failed. Do not claim that current information was verified.";
+        recordAdminDiagnostic("web_research_unexpected_error", researchError, 502);
+      }
     }
 
     const webInstruction = wantsWebSearch
