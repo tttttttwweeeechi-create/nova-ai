@@ -5,11 +5,25 @@ import crypto from "crypto";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
 import { fileURLToPath } from "url";
+import sharp from "sharp";
 
 dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.json({ limit: "2mb" }));
+app.get("/kingas-social-preview.png", async (_req, res) => {
+  try {
+    const png = await sharp(path.join(root, "public", "kingas-social-preview.svg"))
+      .png()
+      .toBuffer();
+    res.set("Content-Type", "image/png");
+    res.set("Cache-Control", "public, max-age=86400");
+    res.send(png);
+  } catch (error) {
+    console.error("Social preview rendering failed:", error);
+    res.status(500).send("Preview image unavailable");
+  }
+});
 app.use(express.static(path.join(root, "public")));
 
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "asmanw212@gmail.com").trim().toLowerCase(); // Site-owner administrator account.
