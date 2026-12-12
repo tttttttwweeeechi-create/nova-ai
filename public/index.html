@@ -160,6 +160,12 @@ body{height:100dvh}
 .message-content h1,.message-content h2,.message-content h3{margin:16px 0 8px;line-height:1.25}
 .message-content ul,.message-content ol{padding-left:24px;margin:8px 0}.message-content li{margin:4px 0}
 .message-content a{color:#bcb0ff;text-decoration:underline}
+.message-content table{display:block;width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border-collapse:collapse;table-layout:auto;margin:12px 0;font-size:14px;-webkit-overflow-scrolling:touch}
+.message-content thead,.message-content tbody{white-space:normal}
+.message-content th,.message-content td{min-width:110px;max-width:280px;padding:9px 11px;border:1px solid #39435e;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:break-word;word-break:normal}
+.message-content th{background:#202a40;font-weight:700}
+.message-content tr:nth-child(even) td{background:rgba(45,56,80,.22)}
+@media(max-width:760px){.message-content table{width:max-content;min-width:100%;max-width:100%;font-size:13px}.message-content th,.message-content td{min-width:125px;max-width:220px;padding:8px}.message-content{min-width:0}}
 .message-content code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#0c1120;color:#e7e1ff;padding:2px 5px;border-radius:5px}
 .message-content pre{position:relative;overflow:auto;background:#090d17;border:1px solid #303950;border-radius:10px;padding:38px 13px 13px;margin:12px 0;white-space:pre}
 .message-content pre code{background:transparent;padding:0;color:#e8eaf6}
