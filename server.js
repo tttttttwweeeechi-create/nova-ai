@@ -24,6 +24,22 @@ app.get("/kingas-social-preview.png", async (_req, res) => {
     res.status(500).send("Preview image unavailable");
   }
 });
+app.get("/icons/icon-:size.png", async (req, res) => {
+  const size = Number(req.params.size);
+  if (![192, 512].includes(size)) return res.sendStatus(404);
+  try {
+    const icon = await sharp(path.join(root, "public", "kingas-icon.svg"))
+      .resize(size, size, { fit: "contain" })
+      .png()
+      .toBuffer();
+    res.set("Content-Type", "image/png");
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(icon);
+  } catch (error) {
+    console.error("App icon rendering failed:", error);
+    res.status(500).send("App icon unavailable");
+  }
+});
 app.use(express.static(path.join(root, "public")));
 
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "asmanw212@gmail.com").trim().toLowerCase(); // Site-owner administrator account.
