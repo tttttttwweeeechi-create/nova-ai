@@ -294,7 +294,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
     const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
     const model = process.env.AI_MODEL || "openai/gpt-oss-120b";
     const system = [
-      "You are KingA/S Project Builder. Create complete, usable, responsive front-end website projects.",
+      "You are KingA/S Project Builder. Create complete, usable front-end web projects such as websites, browser apps, and small browser games.",
       "Return ONLY valid JSON, with this exact shape: {\"files\":[{\"path\":\"index.html\",\"content\":\"...\"}]}",
       "Include index.html and any needed style.css and script.js. Use semantic HTML, polished CSS, accessible controls, mobile-first responsive layout, and working client-side interactions.",
       "Do not use external libraries, CDNs, remote images, remote fonts, server APIs, network requests, eval, dynamic imports, or external resources. Use inline SVG or CSS for simple graphics.",
