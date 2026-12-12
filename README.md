@@ -1,6 +1,6 @@
-# NOVA AI
+# KingA/S
 
-NOVA is a mobile-friendly AI assistant with General, Coding, Study, Research, Creative, and Writing modes.
+KingA/S is a mobile-friendly AI assistant with General, Coding, Study, Research, Creative, and Writing modes.
 
 ## Features
 - Responsive chat interface
