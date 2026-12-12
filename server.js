@@ -270,13 +270,13 @@ async function searchWeb(query) {
       url: "https://www.bing.com/search?q=" + encodeURIComponent(q),
       parse(html) {
         const results = [];
-        const blocks = html.match(/<li class="b_algo"[\\s\\S]*?<\\/li>/gi) || [];
+        const blocks = html.match(/<li class="b_algo"[\s\S]*?<\/li>/gi) || [];
         for (const block of blocks) {
-          const match = block.match(/<h2[^>]*>\\s*<a[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/i);
+          const match = block.match(/<h2[^>]*>\s*<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
           if (!match) continue;
           const url = unwrapSearchUrl(match[1], "https://www.bing.com");
           const title = decodeSearchText(match[2]);
-          const snippetMatch = block.match(/<p[^>]*>([\\s\\S]*?)<\\/p>/i);
+          const snippetMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
           const snippet = snippetMatch ? decodeSearchText(snippetMatch[1]) : "";
           if (url && title && !results.some(item => item.url === url)) results.push({ title, url, snippet });
           if (results.length >= 5) break;
@@ -289,11 +289,11 @@ async function searchWeb(query) {
       url: "https://www.google.com/search?gbv=1&q=" + encodeURIComponent(q),
       parse(html) {
         const results = [];
-        const anchors = html.match(/<a\\s[^>]*href=["'][^"']+["'][^>]*>[\\s\\S]*?<\\/a>/gi) || [];
+        const anchors = html.match(/<a\s[^>]*href=["'][^"']+["'][^>]*>[\s\S]*?<\/a>/gi) || [];
         for (const anchor of anchors) {
           const href = anchor.match(/href=["']([^"']+)["']/i)?.[1];
           const url = href ? unwrapSearchUrl(href, "https://www.google.com") : null;
-          const title = decodeSearchText(anchor.replace(/^<a[^>]*>/i, "").replace(/<\\/a>$/i, ""));
+          const title = decodeSearchText(anchor.replace(/^<a[^>]*>/i, "").replace(/<\/a>$/i, ""));
           if (url && title.length > 8 && !results.some(item => item.url === url)) results.push({ title, url, snippet: "" });
           if (results.length >= 5) break;
         }
