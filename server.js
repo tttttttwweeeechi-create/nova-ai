@@ -14,6 +14,7 @@ import { researchForMessage, getAvailableSearchProviders, detectResearchIntent }
 import { fetchChatCompletion } from "./ai-provider.js";
 import { fetchOpenAIResponses } from "./openai-responses.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
+import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 
 dotenv.config();
 const app = express();
@@ -385,6 +386,44 @@ function parseFeedItems(xml, source) {
     return { title: title.slice(0, 240), url, snippet: summary.slice(0, 1200), source: source.name, published, fetchedAt: new Date().toISOString() };
   }).filter(Boolean);
 }
+async function loadPersistedKnowledgeBrowser() {
+  if (!learningPool) return 0;
+  await ensureLearningSchema();
+  const result = await learningPool.query(
+    `SELECT title, url, snippet, source, published_at AS published, fetched_at AS "fetchedAt"
+     FROM brain_knowledge_items
+     ORDER BY COALESCE(published_at, fetched_at) DESC
+     LIMIT 500`
+  );
+  knowledgeBrowser.items = mergeKnowledgeItems([], result.rows, 500);
+  return knowledgeBrowser.items.length;
+}
+
+async function persistKnowledgeItems(rawItems) {
+  if (!learningPool || !Array.isArray(rawItems) || !rawItems.length) return 0;
+  const items = rawItems.map(cleanKnowledgeItem).filter(Boolean).slice(0, 300);
+  if (!items.length) return 0;
+  await ensureLearningSchema();
+  await learningPool.query(
+    `INSERT INTO brain_knowledge_items (url, title, snippet, source, published_at, fetched_at)
+     SELECT item.url, item.title, item.snippet, item.source, item.published, item.fetched
+     FROM jsonb_to_recordset($1::jsonb) AS item(
+       url text, title text, snippet text, source text, published timestamptz, fetched timestamptz
+     )
+     ON CONFLICT (url) DO UPDATE SET
+       title = EXCLUDED.title,
+       snippet = EXCLUDED.snippet,
+       source = EXCLUDED.source,
+       published_at = COALESCE(EXCLUDED.published_at, brain_knowledge_items.published_at),
+       fetched_at = GREATEST(brain_knowledge_items.fetched_at, EXCLUDED.fetched_at)`,
+    [JSON.stringify(items.map(item => ({
+      url: item.url, title: item.title, snippet: item.snippet, source: item.source,
+      published: item.published, fetched: item.fetchedAt
+    })))]
+  );
+  return items.length;
+}
+
 async function refreshKnowledgeBrowser() {
   if (knowledgeBrowser.refreshing) return;
   knowledgeBrowser.refreshing = true;
@@ -407,11 +446,14 @@ async function refreshKnowledgeBrowser() {
         errors.push(source.name + ": " + String(error?.message || error).slice(0, 100));
       }
     }));
-    const merged = new Map(knowledgeBrowser.items.map(item => [item.url, item]));
-    for (const item of collected) merged.set(item.url, item);
-    knowledgeBrowser.items = [...merged.values()]
-      .sort((a, b) => Date.parse(b.published || b.fetchedAt) - Date.parse(a.published || a.fetchedAt))
-      .slice(0, 500);
+    knowledgeBrowser.items = mergeKnowledgeItems(knowledgeBrowser.items, collected, 500);
+    if (collected.length && learningPool) {
+      try {
+        await persistKnowledgeItems(collected);
+      } catch (error) {
+        recordAdminDiagnostic("knowledge_browser_persist", error);
+      }
+    }
     knowledgeBrowser.lastRefresh = new Date().toISOString();
     knowledgeBrowser.lastError = errors.length ? errors.join("; ") : null;
     if (collected.length) recordAdminDiagnostic("knowledge_browser_refresh", "Indexed " + collected.length + " feed entries from " + knowledgeBrowser.sources.length + " configured public feeds.");
@@ -421,24 +463,20 @@ async function refreshKnowledgeBrowser() {
   }
 }
 function searchKnowledgeBrowser(query, limit = 8) {
-  const terms = searchTerms(query);
-  if (!terms.length) return [];
-  return knowledgeBrowser.items.map(item => {
-    const title = String(item.title || "").toLowerCase();
-    const rest = (String(item.snippet || "") + " " + String(item.source || "")).toLowerCase();
-    let score = 0, matched = 0;
-    for (const term of terms) {
-      const re = new RegExp("\\b" + term + "\\b", "i");
-      if (re.test(title)) { score += 3; matched++; }
-      else if (re.test(rest)) { score += 1; matched++; }
-    }
-    return { ...item, score, matched };
-  }).filter(item => item.matched >= Math.min(2, terms.length))
-    .sort((a, b) => b.score - a.score || Date.parse(b.published || b.fetchedAt) - Date.parse(a.published || a.fetchedAt))
-    .slice(0, limit);
+  return rankKnowledgeItems(query, knowledgeBrowser.items, limit);
 }
 setTimeout(() => {
-  refreshKnowledgeBrowser().catch(error => recordAdminDiagnostic("knowledge_browser_refresh_error", error));
+  (async () => {
+    if (learningPool) {
+      try {
+        const count = await loadPersistedKnowledgeBrowser();
+        if (count) recordAdminDiagnostic("knowledge_browser_restore", "Restored " + count + " persistent knowledge items.");
+      } catch (error) {
+        recordAdminDiagnostic("knowledge_browser_restore_failed", error);
+      }
+    }
+    await refreshKnowledgeBrowser();
+  })().catch(error => recordAdminDiagnostic("knowledge_browser_refresh_error", error));
   const timer = setInterval(() => refreshKnowledgeBrowser().catch(error => recordAdminDiagnostic("knowledge_browser_refresh_error", error)), 5 * 60_000);
   timer.unref?.();
 }, 1500);
@@ -633,6 +671,16 @@ async function ensureLearningSchema() {
     );
     CREATE INDEX IF NOT EXISTS learning_brain_user_updated_idx
       ON learning_brain_entries (user_email, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS brain_knowledge_items (
+      url TEXT PRIMARY KEY,
+      title VARCHAR(240) NOT NULL,
+      snippet VARCHAR(1200) NOT NULL DEFAULT '',
+      source VARCHAR(80) NOT NULL DEFAULT 'Unknown source',
+      published_at TIMESTAMPTZ,
+      fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS brain_knowledge_fetched_idx
+      ON brain_knowledge_items (published_at DESC NULLS LAST, fetched_at DESC);
   `).catch(error => { learningSchemaPromise = null; throw error; });
   await learningSchemaPromise;
 }
