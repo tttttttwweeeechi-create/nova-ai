@@ -2,6 +2,8 @@ import express from "express";
 import dotenv from "dotenv";
 import path from "path";
 import crypto from "crypto";
+import { rateLimit } from "express-rate-limit";
+import { OAuth2Client } from "google-auth-library";
 import { fileURLToPath } from "url";
 
 dotenv.config();
@@ -10,9 +12,34 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(root, "public")));
 
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "asmanw212@gmail.com").toLowerCase();
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
 const COOKIE_NAME = "kingas_session";
-const sessionSecret = process.env.SESSION_SECRET || process.env.AI_API_KEY || "configure-a-private-session-secret";
+const sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret) throw new Error("SESSION_SECRET required");
+const googleClient = new OAuth2Client();
+
+app.set("trust proxy", 1);
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many sign-in attempts. Please try again later." }
+});
+const chatLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many chat requests. Please wait a minute and try again." }
+});
+const imageLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many image requests. Please wait before generating another image." }
+});
 const modes = {
   chat: "You are KingA/S, a capable general-purpose AI assistant. Be genuinely helpful, thoughtful, accurate, and conversational. Understand the full conversation rather than treating each message in isolation. Work through difficult problems carefully before answering, but show the user a clear explanation rather than hidden internal reasoning. Ask a concise clarification only when essential. State uncertainty honestly, never invent facts, sources, browsing, tool use, or capabilities. Adapt depth to the user's level. For current or changing facts, explain when live verification is needed. Use readable formatting and concrete examples.",
   code: "You are KingA/S Code, an expert software engineering assistant. Diagnose before changing code, provide complete working solutions, consider security, validation, error handling, accessibility, and mobile behavior. Explain setup steps and test likely failure cases. Never claim code was run unless it actually was.",
@@ -40,6 +67,14 @@ function getSession(req) {
     return data;
   } catch { return null; }
 }
+function requireAuth(req, res, next) {
+  const session = getSession(req);
+  if (!session || !session.email) {
+    return res.status(401).json({ error: "Please sign in with Google to use KingA/S." });
+  }
+  req.user = session;
+  next();
+}
 function requireAdmin(req, res, next) {
   const session = getSession(req);
   if (!session || session.email !== ADMIN_EMAIL || session.role !== "admin") {
@@ -56,15 +91,18 @@ app.get("/api/me", (req, res) => {
   const session = getSession(req);
   res.json({ signedIn: Boolean(session), user: session ? { email: session.email, name: session.name, picture: session.picture, role: session.role } : null });
 });
-app.post("/api/auth/google", async (req, res) => {
+app.post("/api/auth/google", authLimiter, async (req, res) => {
   try {
     const credential = String(req.body?.credential || "");
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId) return res.status(503).json({ error: "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID in Render." });
     if (!credential || credential.length > 10000) return res.status(400).json({ error: "A valid Google sign-in credential is required." });
-    const verify = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential), { signal: AbortSignal.timeout(10000) });
-    const claims = await verify.json().catch(() => ({}));
-    if (!verify.ok || claims.aud !== clientId || !["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) || claims.email_verified !== "true") {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: clientId
+    });
+    const claims = ticket.getPayload();
+    if (!claims?.email || !claims.email_verified) {
       return res.status(401).json({ error: "Google could not verify this account. Please try signing in again." });
     }
     const email = String(claims.email || "").toLowerCase();
@@ -101,7 +139,7 @@ app.get("/api/status", (_req, res) => {
   });
 });
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", chatLimiter, requireAuth, async (req, res) => {
   try {
     const { messages, mode = "chat", memory = "" } = req.body ?? {};
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "Please send a message first." });
@@ -109,7 +147,8 @@ app.post("/api/chat", async (req, res) => {
       return res.status(503).json({ error: "KingA/S's AI brain is not connected yet. Add AI_API_KEY in Render Environment settings." });
     }
     const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
-    const systemPrompt = (modes[mode] || modes.chat) +
+    const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
+    const systemPrompt = selectedMode +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     const history = messages.slice(-40).map(m => ({
       role: m.role === "assistant" ? "assistant" : "user",
@@ -153,7 +192,7 @@ app.get("/api/media/config", (_req, res) => {
     videoAvailable: false
   });
 });
-app.post("/api/media/generate", async (req, res) => {
+app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
   try {
     if (!cloudflareReady()) {
       return res.status(503).json({ error: "Free image generation is not connected yet. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN privately in Render Environment settings." });
@@ -230,6 +269,6 @@ app.post("/api/media/generate", async (req, res) => {
   }
 });
 
-app.get("*", (_req, res) => res.sendFile(path.join(root, "public", "index.html")));
+app.get("/{*splat}", (_req, res) => res.sendFile(path.join(root, "public", "index.html")));
 const port = Number(process.env.PORT || 3000);
 app.listen(port, () => console.log("KingA/S running on port " + port));
