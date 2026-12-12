@@ -27,7 +27,7 @@ test("extracts explicit calculations without interpreting ordinary prose", () =>
 });
 
 test("creates bounded plans for research, images, and calculations", () => {
-  const plan = createBrainPlan({ message: "Search for 2 + 2", hasImages: true, needsWebResearch: true });
+  const plan = createBrainPlan({ message: "Calculate 2 + 2", hasImages: true, needsWebResearch: true });
   assert.equal(plan.route, "research");
   assert.deepEqual(plan.tools, ["web_research", "safe_calculator", "image_understanding"]);
   assert.equal(plan.calculation.value, 4);
