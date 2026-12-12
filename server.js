@@ -1367,6 +1367,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     let webContext = "";
     let wantsWebSearch = false;
     let evidenceReview = null;
+    let researchSourcesForQuality = [];
     if (openAIProvider) {
       // OpenAI Responses handles live web search natively; do not block it on
       // third-party HTML/RSS scrapers that may be rate-limited or unavailable.
@@ -1396,6 +1397,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         webContext = String(research.context || "");
         if (wantsWebSearch) {
           const researchSources = normalizeResearchSources(research.sources);
+          researchSourcesForQuality = researchSources;
           evidenceReview = assessEvidenceCoverage(researchSources);
           if (researchSources.length) {
             try {
@@ -1595,7 +1597,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
     }
     await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, usage: streamedUsage, inputText: JSON.stringify(providerMessages), outputText: streamedOutput });
-    const qualityReview = evaluateAnswerQuality({ plan: brainPlan, answer: streamedOutput, sources: streamedSources });
+    const qualityReview = evaluateAnswerQuality({ plan: brainPlan, answer: streamedOutput, sources: [...researchSourcesForQuality, ...streamedSources] });
     recordAdminDiagnostic("brain_quality_review", "Brain v3 quality checks: " + qualityReview.passed + " passed, " + qualityReview.failed + " need review.", 200, activeModel);
     res.write("data: " + JSON.stringify({ kingas_quality: qualityReview }) + "\n\n");
     res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
