@@ -541,9 +541,23 @@ function setupGoogleSignIn(clientId){
 window.addEventListener("kingas-google-ready",()=>{
  if(googleClientId)setupGoogleSignIn(googleClientId);
 });
+// Browser-compatible request timeout using AbortController.
+async function fetchWithTimeout(url,options={},timeoutMs=20000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>{
+  const error=new Error("The request timed out.");
+  error.name="TimeoutError";
+  controller.abort(error);
+ },timeoutMs);
+ try{
+  return await fetch(url,{...options,signal:controller.signal});
+ }finally{
+  clearTimeout(timer);
+ }
+}
 async function loadGoogleConfig(){
  try{
-  const response=await fetch("/api/config",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(20000)});
+  const response=await fetchWithTimeout("/api/config",{cache:"no-store",credentials:"same-origin"},20000);
   const config=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(config.error||"Google configuration request failed (HTTP "+response.status+").");
   googleClientId=String(config.googleClientId||"").trim();
@@ -561,7 +575,7 @@ async function continueAsGuest(){
  const button=$("#guestButton");
  button.disabled=true;button.textContent="Starting guest session…";
  try{
-  const response=await fetch("/api/auth/guest",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});
+  const response=await fetchWithTimeout("/api/auth/guest",{method:"POST",credentials:"same-origin",cache:"no-store"},90000);
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||"Guest session failed (HTTP "+response.status+").");
   if(!data.user||data.user.role!=="guest")throw Error("The server did not return a valid guest session.");
@@ -580,7 +594,7 @@ async function initAuth(){
  const googleTask=loadGoogleConfig();
  let me=null;
  try{
-  const response=await fetch("/api/me",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(90000)});
+  const response=await fetchWithTimeout("/api/me",{cache:"no-store",credentials:"same-origin"},90000);
   if(!response.ok)throw Error("Session check failed (HTTP "+response.status+").");
   me=await response.json();
  }catch(error){
