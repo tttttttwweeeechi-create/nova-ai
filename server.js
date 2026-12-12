@@ -1243,6 +1243,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => "Project provider request failed.");
+      await recordAiUsage({ req, feature: "project-builder", provider: String(process.env.AI_PROVIDER || "groq"), model, inputText: system + userContent, status: "failed" });
       recordAdminDiagnostic("project_generation_provider_error", detail.slice(0, 1000), response.status, model);
       return res.status(response.status === 429 ? 503 : 502).json({ error: "KingA/S couldn't build that project just now. Please try again." });
     }
@@ -1487,6 +1488,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       const detail = data.error?.message || data.message || "The AI provider rejected the request.";
+      await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, inputText: JSON.stringify(providerMessages), status: "failed" });
       recordAdminDiagnostic(response.status === 429 ? "provider_rate_limit" : "provider_rejection", detail, response.status, activeModel);
       console.error("[KingA/S] chat provider rejected request:", { status: response.status, model: activeModel, detail: String(detail).slice(0, 300) });
       const userMessage = response.status === 429
@@ -1532,6 +1534,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       return;
     }
     if (!response.body) {
+      await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, inputText: JSON.stringify(providerMessages), status: "failed" });
       recordAdminDiagnostic("chat_stream_unavailable", "AI provider response body was missing", response.status, activeModel);
       return res.status(502).json({ error: "KingA/S couldn't start that reply. Please try again." });
     }
@@ -1573,6 +1576,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           if (typeof delta === "string" && delta) { streamedOutput += delta; res.write("data: " + JSON.stringify({ delta }) + "\n\n"); }
           if (parsed.error) {
             const detail = parsed.error.message || "AI provider stream failed.";
+            await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, usage: streamedUsage, inputText: JSON.stringify(providerMessages), outputText: streamedOutput, status: "failed" });
             recordAdminDiagnostic(/rate.?limit|too many requests|quota/i.test(detail) ? "provider_rate_limit" : "provider_stream_error", detail, null, activeModel);
             const userMessage = /rate.?limit|too many requests|quota/i.test(detail)
               ? "KingA/S is busy right now. Please try again in a little while."
