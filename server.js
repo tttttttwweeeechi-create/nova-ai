@@ -689,14 +689,17 @@ app.post("/api/auth/google", googleAuthLimiter, async (req, res) => {
     res.status(502).json({ error: "Google sign-in could not be reached. Please try again." });
   }
 });
-app.post("/api/auth/guest", guestSessionLimiter, (req, res) => {
-  // Reuse a valid guest cookie instead of minting a new session on every reload.
+app.post("/api/auth/guest", (req, res, next) => {
+  // Reuse an existing guest cookie before rate limiting new session creation.
   const existing = getSession(req);
   if (existing?.role === "guest" && existing.email) {
+    res.set("Cache-Control", "no-store");
     return res.json({ signedIn: true, user: {
       email: existing.email, name: existing.name || "Guest", picture: "", role: "guest"
     } });
   }
+  next();
+}, guestSessionLimiter, (_req, res) => {
   const email = "guest-" + crypto.randomUUID() + "@guest.kingas.local";
   const data = { email, name: "Guest", picture: "", role: "guest", exp: Date.now() + 24 * 60 * 60 * 1000 };
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
