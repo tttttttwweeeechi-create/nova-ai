@@ -51,6 +51,7 @@ test("uses the Responses API, enables hosted web search, and preserves streaming
   assert.match(output, /verified\./);
   assert.match(output, /Sources:/);
   assert.match(output, /https:\/\/example\.com\/article/);
+  assert.match(output, /"kingas_sources":\[\{"title":"Example source","url":"https:\/\/example\.com\/article"/);
   assert.match(output, /\[DONE\]/);
 });
 
