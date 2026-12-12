@@ -83,7 +83,7 @@ $("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("#ac
 
 let mediaKind="image",mediaBusy=false,voiceMode=false,recognition=null,voiceActive=false;
 async function openMedia(kind){
- closeLibrary();mediaKind=kind;$("#mediaPanel").hidden=false;$("#mediaTitle").textContent=kind==="image"?"Create an image":"Video generation (not connected yet)";
+ closeLibrary();mediaKind=kind;$("#welcome").style.display="none";$("#mediaPanel").hidden=false;$("#mediaTitle").textContent=kind==="image"?"Create an image":"Video generation (not connected yet)";
  $("#mediaPrompt").placeholder=kind==="image"?"Describe the image you want...":"Video generation will be added separately.";
  $("#imageTab").classList.toggle("active",kind==="image");$("#videoTab").classList.toggle("active",kind==="video");
  $("#mediaResult").textContent=kind==="video"?"Free cloud image generation is being connected first. Video generation is not available in this setup yet.":"";$("#mediaPrompt").focus();
