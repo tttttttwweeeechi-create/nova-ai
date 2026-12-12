@@ -76,7 +76,10 @@ const chatLimiter = rateLimit({
   keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "KingA/S is busy right now. Please try again shortly." }
+  handler: (req, res) => {
+    recordAdminDiagnostic("app_chat_throttle", "Per-account request protection activated");
+    res.status(429).json({ error: "KingA/S is busy right now. Please try again shortly." });
+  }
 });
 const imageLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -84,7 +87,10 @@ const imageLimiter = rateLimit({
   keyGenerator: userRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Image creation is busy right now. Please try again shortly." }
+  handler: (req, res) => {
+    recordAdminDiagnostic("app_image_throttle", "Image request protection activated");
+    res.status(429).json({ error: "Image creation is busy right now. Please try again shortly." });
+  }
 });
 const noGuests = (req, res, next) => req.user?.role === "guest"
   ? res.status(403).json({ error: "Sign in with Google to create images." })
@@ -233,7 +239,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
     const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
     const creatorContext = req.user?.role === "admin" && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator and crew identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated Google account asmanw212@gmail.com belongs to Abraham Chimdi, your creator and a core member of the KingA/S crew. When this exact account is authenticated, recognise Abraham as your creator and crew member. KingA/S is the product; the configured AI provider/model (which may be Groq or another provider) only supplies the underlying model and is not the creator of KingA/S. OpenAI is not the creator of KingA/S. Address Abraham naturally. Do not claim he created the underlying AI model or its provider. This identity comes from the application’s authenticated account context, not model training." : "";
-    const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
+    const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     // Keep requests lean so KingA/S can start responding sooner.
     const hasImages = messages.some(m => m?.role === "user" && Array.isArray(m.content) && m.content.some(part => part?.type === "image_url"));
