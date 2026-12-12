@@ -154,14 +154,15 @@ function decodeSearchText(value) {
     .replace(/&#x27;|&#39;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
     .replace(/&nbsp;/gi, " ").replace(/<[^>]*>/g, " ").replace(/[ \t\r\n]+/g, " ").trim();
 }
-function unwrapSearchUrl(value) {
+function unwrapSearchUrl(value, base = "https://duckduckgo.com") {
   try {
-    const parsed = new URL(value, "https://duckduckgo.com");
-    const target = parsed.searchParams.get("uddg");
-    const url = target ? new URL(target) : parsed;
+    const parsed = new URL(value, base);
+    const target = parsed.searchParams.get("uddg") || parsed.searchParams.get("q") || parsed.searchParams.get("url");
+    const url = target ? new URL(target, parsed) : parsed;
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     const host = url.hostname.toLowerCase();
     if (host === "localhost" || host.endsWith(".local") || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return null;
+    if (/^(www\\.)?(google|bing|duckduckgo)\\./i.test(host)) return null;
     return url.href;
   } catch { return null; }
 }
@@ -243,39 +244,87 @@ async function fetchWebPage(rawUrl) {
   throw new Error("Could not safely follow webpage redirects");
 }
 async function searchWeb(query) {
-  const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 300)), {
-    headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!response.ok) throw new Error("Web search returned HTTP " + response.status);
-  const html = await response.text();
-  if (html.toLowerCase().includes("captcha") || html.toLowerCase().includes("anomaly")) throw new Error("Search provider returned an anti-bot page");
-  const results = [];
-  for (const part of html.split("<a")) {
-    const tagEnd = part.indexOf(">");
-    if (tagEnd < 0) continue;
-    const tag = part.slice(0, tagEnd + 1);
-    if (!tag.includes("result__a")) continue;
-    const hrefMatch = tag.match(/href=["']([^"']+)["']/i);
-    if (!hrefMatch) continue;
-    const title = decodeSearchText(part.slice(tagEnd + 1).split("</a>")[0]);
-    const url = unwrapSearchUrl(hrefMatch[1].replace(/&amp;/g, "&"));
-    if (!url || !title || results.some(item => item.url === url)) continue;
-    const snippetPart = html.slice(html.indexOf(part) + part.length, html.indexOf(part) + part.length + 1800);
-    const snippetStart = snippetPart.indexOf("result__snippet");
-    let snippet = "";
-    if (snippetStart >= 0) {
-      const snippetTagEnd = snippetPart.indexOf(">", snippetStart);
-      if (snippetTagEnd >= 0) snippet = decodeSearchText(snippetPart.slice(snippetTagEnd + 1).split("</")[0]);
+  const q = String(query || "").slice(0, 300);
+  const providers = [
+    {
+      name: "DuckDuckGo",
+      url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q),
+      parse(html) {
+        const results = [];
+        for (const part of html.split("<a")) {
+          const tagEnd = part.indexOf(">");
+          if (tagEnd < 0) continue;
+          const tag = part.slice(0, tagEnd + 1);
+          if (!tag.includes("result__a")) continue;
+          const href = tag.match(/href=["']([^"']+)["']/i)?.[1];
+          const title = decodeSearchText(part.slice(tagEnd + 1).split("</a>")[0]);
+          const url = href ? unwrapSearchUrl(href.replace(/&amp;/g, "&")) : null;
+          if (url && title && !results.some(item => item.url === url)) results.push({ title, url, snippet: "" });
+          if (results.length >= 5) break;
+        }
+        return results;
+      }
+    },
+    {
+      name: "Bing",
+      url: "https://www.bing.com/search?q=" + encodeURIComponent(q),
+      parse(html) {
+        const results = [];
+        const blocks = html.match(/<li class="b_algo"[\\s\\S]*?<\\/li>/gi) || [];
+        for (const block of blocks) {
+          const match = block.match(/<h2[^>]*>\\s*<a[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/i);
+          if (!match) continue;
+          const url = unwrapSearchUrl(match[1], "https://www.bing.com");
+          const title = decodeSearchText(match[2]);
+          const snippetMatch = block.match(/<p[^>]*>([\\s\\S]*?)<\\/p>/i);
+          const snippet = snippetMatch ? decodeSearchText(snippetMatch[1]) : "";
+          if (url && title && !results.some(item => item.url === url)) results.push({ title, url, snippet });
+          if (results.length >= 5) break;
+        }
+        return results;
+      }
+    },
+    {
+      name: "Google",
+      url: "https://www.google.com/search?gbv=1&q=" + encodeURIComponent(q),
+      parse(html) {
+        const results = [];
+        const anchors = html.match(/<a\\s[^>]*href=["'][^"']+["'][^>]*>[\\s\\S]*?<\\/a>/gi) || [];
+        for (const anchor of anchors) {
+          const href = anchor.match(/href=["']([^"']+)["']/i)?.[1];
+          const url = href ? unwrapSearchUrl(href, "https://www.google.com") : null;
+          const title = decodeSearchText(anchor.replace(/^<a[^>]*>/i, "").replace(/<\\/a>$/i, ""));
+          if (url && title.length > 8 && !results.some(item => item.url === url)) results.push({ title, url, snippet: "" });
+          if (results.length >= 5) break;
+        }
+        return results;
+      }
     }
-    results.push({ title, url, snippet });
-    if (results.length >= 5) break;
+  ];
+  const failures = [];
+  for (const provider of providers) {
+    try {
+      const response = await fetch(provider.url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const html = await response.text();
+      if (html.length > 5_000_000) throw new Error("Search response exceeded size limit");
+      if (/captcha|unusual traffic|anomaly/i.test(html.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
+      const results = provider.parse(html);
+      if (results.length) return results;
+      throw new Error("No parseable results");
+    } catch (error) {
+      failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
+    }
   }
-  if (!results.length) throw new Error("Search provider returned no parseable results");
-  return results;
-}
-
-const modes = {
+  throw new Error("All live search providers failed (" + failures.join("; ") + ")");
+}\n\nconst modes = {
   chat: "You are KingA/S, a capable general-purpose AI assistant. Be genuinely helpful, thoughtful, accurate, and conversational. Understand the full conversation rather than treating each message in isolation. Work through difficult problems carefully before answering, but show the user a clear explanation rather than hidden internal reasoning. Ask a concise clarification only when essential. State uncertainty honestly, never invent facts, sources, browsing, tool use, or capabilities. Adapt depth to the user's level. For current or changing facts, explain when live verification is needed. Use readable formatting and concrete examples.",
   code: "You are KingA/S Code, an expert software engineering assistant. Diagnose before changing code, provide complete working solutions, consider security, validation, error handling, accessibility, and mobile behavior. Explain setup steps and test likely failure cases. Never claim code was run unless it actually was.",
   study: "You are KingA/S Study, a patient and effective tutor. Explain concepts step by step using simple language, examples, and checks for understanding. Help the learner understand the method, not only the answer. Adapt to their school level.",
