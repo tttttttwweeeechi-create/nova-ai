@@ -193,7 +193,7 @@ async function search(query, signal) {
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return [];
       return [{ title: decode(item.title).slice(0, 240) || url.hostname, url: url.href, snippet: decode(item.snippet).slice(0, 1200) }];
     } catch { return []; }
-  }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 5);
+  }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 10);
 
   const apiProviders = [];
   const tavilyKey = String(process.env.TAVILY_API_KEY || "").trim();
@@ -230,11 +230,20 @@ async function search(query, signal) {
   }});
 
   const failures = [];
+  const collected = [];
+  const addResults = (results, providerName) => {
+    for (const result of results || []) {
+      if (!collected.some(existing => existing.url === result.url)) {
+        collected.push({ ...result, provider: providerName });
+      }
+    }
+  };
   for (const provider of apiProviders) {
     try {
       const results = await provider.run();
-      if (results.length) return results.map(result => ({ ...result, provider: provider.name }));
-      failures.push(provider.name + ": no results");
+      addResults(results, provider.name);
+      if (!results.length) failures.push(provider.name + ": no results");
+      if (collected.length >= 5) return collected.slice(0, 10);
     } catch (error) {
       if (signal?.aborted) throw error;
       failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
@@ -275,13 +284,18 @@ async function search(query, signal) {
       if (body.length > MAX_SEARCH_BYTES) throw new Error("Search response exceeded size limit");
       if (/captcha|unusual traffic|anomaly/i.test(body.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
       const results = normalize(provider.parse(body));
-      if (results.length) return results.map(result => ({ ...result, provider: provider.name }));
-      throw new Error("No parseable results");
+      if (results.length) {
+        addResults(results, provider.name);
+        if (collected.length >= 5) return collected.slice(0, 10);
+      } else {
+        failures.push(provider.name + ": no parseable results");
+      }
     } catch (error) {
       if (signal?.aborted) throw error;
       failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
     }
   }
+  if (collected.length) return collected.slice(0, 10);
   throw new Error("All live search providers failed (" + failures.join("; ") + ")");
 }
 export function detectResearchIntent(message) {
