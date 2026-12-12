@@ -17,6 +17,7 @@ import { extractGroqCitationSources } from "./provider-citations.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
+import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin, isAdminAccount } from "./admin-access.js";
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
 
 dotenv.config();
@@ -704,7 +705,7 @@ function cleanLearningEntry(raw) {
 }
 
 let adminSchemaPromise = null;
-const ownerEmail = () => String(process.env.CREATOR_EMAIL || process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+const ownerEmail = () => normalizeAdminEmail(process.env.CREATOR_EMAIL || process.env.ADMIN_EMAIL || "");
 async function ensureAdminSchema() {
   if (!learningPool) throw new Error("Persistent database is required for admin management.");
   if (!adminSchemaPromise) adminSchemaPromise = learningPool.query(`
@@ -754,7 +755,7 @@ async function requireAdmin(req, res, next) {
   }
 }
 function requireOwner(req, res, next) {
-  if (req.user?.adminRole !== "owner" || req.user?.email !== ownerEmail()) {
+  if (!canManageAdminList(req.user, ownerEmail())) {
     return res.status(403).json({ error: "Only the KingA/S owner can manage administrators." });
   }
   next();
@@ -914,7 +915,7 @@ app.post("/api/admin/admins", requireAuth, requireAdmin, requireOwner, async (re
 });
 app.delete("/api/admin/admins/:email", requireAuth, requireAdmin, requireOwner, async (req, res) => {
   const email = String(req.params.email || "").trim().toLowerCase();
-  if (!email || email === ownerEmail()) return res.status(400).json({ error: "The owner account cannot be removed." });
+  if (!canRemoveAdmin(email, ownerEmail())) return res.status(400).json({ error: "The owner account cannot be removed." });
   try {
     await ensureAdminSchema();
     const result = await learningPool.query("DELETE FROM kingas_admins WHERE email=$1 AND role='admin' RETURNING email", [email]);
