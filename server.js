@@ -896,7 +896,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
     }
     const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
     const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
-    const model = process.env.AI_MODEL || (openAIProvider ? "gpt-6.3-astra" : "openai/gpt-oss-120b");
+    const model = activeAiModel("openai/gpt-oss-120b");
     const system = [
       "You are KingA/S Project Builder. Create complete, usable front-end web projects such as websites, browser apps, and small browser games.",
       "Return ONLY valid JSON, with this exact shape: {\"files\":[{\"path\":\"index.html\",\"content\":\"...\"}]}",
@@ -1161,7 +1161,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
   } catch (error) {
     if (!res.headersSent && /^(Invalid image message|Unsupported image attachment)/.test(String(error?.message || ""))) return res.status(400).json({ error: error.message });
     if (requestController.signal.aborted) return;
-    recordAdminDiagnostic(error?.name === "TimeoutError" ? "chat_timeout" : "chat_transport_error", error, null, process.env.AI_MODEL || "openai/gpt-oss-120b");
+    recordAdminDiagnostic(error?.name === "TimeoutError" ? "chat_timeout" : "chat_transport_error", error, null, activeAiModel("openai/gpt-oss-120b"));
     const message = error?.name === "TimeoutError" ? "KingA/S is taking longer than expected. Please try again." : "KingA/S couldn't connect just now. Please check your connection and try again.";
     if (streaming && !res.writableEnded) {
       res.write("data: " + JSON.stringify({ error: message }) + "\n\n");
@@ -1189,7 +1189,7 @@ async function improveImagePrompt(original) {
       headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
-        model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+        model: activeAiModel("openai/gpt-oss-120b"),
         messages: [
           { role: "system", content: "Rewrite the user's image idea as one vivid, specific prompt for a text-to-image model. Preserve the user's subject and intent. Add useful composition, lighting, setting, style and visual detail. Do not add text, watermarks, logos, or unrelated subjects. Output only the image prompt, with no explanation." },
           { role: "user", content: original.slice(0, 1800) }
