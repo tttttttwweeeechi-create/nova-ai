@@ -214,7 +214,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         if (role !== "user" || m.content.length > 4) throw new Error("Invalid image message.");
         const parts = m.content.map(part => {
           if (part?.type === "text") return { type: "text", text: String(part.text || "").slice(0, 8000) };
-          if (part?.type === "image_url" && typeof part.image_url?.url === "string" && /^data:image\\/(jpeg|png|webp);base64,/i.test(part.image_url.url) && part.image_url.url.length <= 4_500_000) return { type: "image_url", image_url: { url: part.image_url.url, detail: "auto" } };
+          if (part?.type === "image_url" && typeof part.image_url?.url === "string" && /^data:image\/(jpeg|png|webp);base64,/i.test(part.image_url.url) && part.image_url.url.length <= 4_500_000) return { type: "image_url", image_url: { url: part.image_url.url, detail: "auto" } };
           throw new Error("Unsupported image attachment. Please choose a JPG, PNG, or WebP photo under 3 MB after compression.");
         });
         return { role, content: parts };
