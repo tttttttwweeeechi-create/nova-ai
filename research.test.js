@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { detectResearchIntent, isPublicIPv4, isPublicIPv6 } from "./research.js";
+
+test("detects explicit web requests", () => {
+  assert.equal(detectResearchIntent("Search the web for the latest AI news"), true);
+});
+test("detects current-information questions", () => {
+  assert.equal(detectResearchIntent("Who won the match today?"), true);
+  assert.equal(detectResearchIntent("What is the current exchange rate?"), true);
+});
+test("does not browse for ordinary stable questions", () => {
+  assert.equal(detectResearchIntent("Explain photosynthesis"), false);
+});
+test("blocks private and special-use IPv4 ranges", () => {
+  for (const ip of ["127.0.0.1","10.0.0.1","192.168.1.1","169.254.1.1","100.64.0.1","198.51.100.2","203.0.113.4","224.0.0.1"])
+    assert.equal(isPublicIPv4(ip), false, ip);
+  assert.equal(isPublicIPv4("1.1.1.1"), true);
+});
+test("allows only global IPv6 and blocks special ranges", () => {
+  assert.equal(isPublicIPv6("2606:4700:4700::1111"), true);
+  for (const ip of ["::1","fc00::1","fe80::1","2001:db8::1","2002::1","::ffff:127.0.0.1"])
+    assert.equal(isPublicIPv6(ip), false, ip);
+});
