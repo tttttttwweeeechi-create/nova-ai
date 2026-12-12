@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage } from "./research.js";
+import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage } from "./research.js";
 
 test("research search query removes output instructions", async () => {
   const { researchQueryForMessage } = await import("./research.js");
