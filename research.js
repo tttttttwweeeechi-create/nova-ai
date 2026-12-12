@@ -54,6 +54,22 @@ async function resolvePublic(host) {
   }
   return records;
 }
+export function createPinnedLookup(address, family) {
+  if (!address || ![4, 6].includes(family) || net.isIP(address) !== family) {
+    throw new Error("A valid resolved IP address is required for a pinned request.");
+  }
+  return (_hostname, options, callback) => {
+    if (typeof options === "function") {
+      callback = options;
+      options = {};
+    }
+    if (options?.all) {
+      callback(null, [{ address, family }]);
+    } else {
+      callback(null, address, family);
+    }
+  };
+}
 function requestPinned(url, address, family, signal, maxBytes) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
@@ -61,7 +77,7 @@ function requestPinned(url, address, family, signal, maxBytes) {
       method: "GET",
       headers: { "User-Agent": USER_AGENT, "Accept": "text/html,text/plain,application/xhtml+xml,application/rss+xml,application/xml" },
       servername: net.isIP(url.hostname) ? undefined : url.hostname,
-      lookup: (_hostname, _options, callback) => callback(null, address, family)
+      lookup: createPinnedLookup(address, family)
     }, response => {
       const chunks = [];
       let size = 0;
