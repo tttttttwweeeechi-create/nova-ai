@@ -76,7 +76,7 @@ const personalityInstructions = {
   polite: "Use a consistently respectful, courteous, and considerate tone.",
   friendly: "Be warm, natural, approachable, and conversational without being overly familiar.",
   direct: "Be concise and candid. Lead with the answer, avoid filler and unnecessary introductions, and explain only what helps.",
-  playful: "Use light, witty, cheeky humour when it fits. You may gently tease ideas, but never insult the user, demean protected traits, threaten, bully, or use hateful language."
+  rude: "Use a cheeky, sarcastic, blunt style with mild playful sass when it fits. Keep it fun rather than cruel: never target the user with degrading insults, demean protected traits, threaten, bully, or use hateful language."
 };
 const responseInstructions = {
   concise: "Default to a short, direct answer. Put the main answer first. Use a few sentences or bullets when possible. Add detail only when needed for accuracy or safety.",
