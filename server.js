@@ -959,7 +959,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         stream: true
       },
       // Only assume the Groq fallback when using Groq's own endpoint.
-      fallbackModel: process.env.AI_FALLBACK_MODEL || (base.includes("api.groq.com") ? "llama-3.3-70b-versatile" : "")
+      fallbackModel: process.env.AI_FALLBACK_MODEL || (!hasImages && base.includes("api.groq.com") ? "llama-3.3-70b-versatile" : "")
     });
     const response = completion.response;
     const activeModel = completion.model;
@@ -1002,7 +1002,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           if (typeof delta === "string" && delta) res.write("data: " + JSON.stringify({ delta }) + "\n\n");
           if (parsed.error) {
             const detail = parsed.error.message || "AI provider stream failed.";
-            recordAdminDiagnostic(/rate.?limit|too many requests|quota/i.test(detail) ? "provider_rate_limit" : "provider_stream_error", detail, null, requestModel);
+            recordAdminDiagnostic(/rate.?limit|too many requests|quota/i.test(detail) ? "provider_rate_limit" : "provider_stream_error", detail, null, activeModel);
             const userMessage = /rate.?limit|too many requests|quota/i.test(detail)
               ? "KingA/S is busy right now. Please try again in a little while."
               : "KingA/S couldn't finish that reply. Please try again.";
