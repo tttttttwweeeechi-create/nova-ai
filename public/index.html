@@ -618,7 +618,7 @@ function previewBuilder(){
  else source=source.replace(/<html[^>]*>/i,match=>match+"<head>"+policy+"</head>");
 
  if(css)source=source.replace(/<\/head>/i,"<style>"+css.replace(/<\/style/gi,"<\\/style")+"</style></head>");
- if(js)source=source.replace(/<\/body>/i,"<script>"+js.replace(/<\/script/gi,"<\\/script")+"</script></body>");
+ if(js)source=source.replace(/<\/body>/i,"<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt></body>");
  $("#builderPreview").srcdoc=source;
 }
 $("#builderFileSelect").onchange=()=>{builderCurrentFile=$("#builderFileSelect").value;renderBuilderFiles()};
