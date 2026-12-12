@@ -8,6 +8,7 @@ test("detects explicit web requests", () => {
 test("detects current-information questions", () => {
   assert.equal(detectResearchIntent("Who won the match today?"), true);
   assert.equal(detectResearchIntent("What is the current exchange rate?"), true);
+  assert.equal(detectResearchIntent("Who is the CEO of Nvidia?"), true);
 });
 test("does not browse for ordinary stable questions", () => {
   assert.equal(detectResearchIntent("Explain photosynthesis"), false);
@@ -19,6 +20,7 @@ test("blocks private and special-use IPv4 ranges", () => {
 });
 test("allows only global IPv6 and blocks special ranges", () => {
   assert.equal(isPublicIPv6("2606:4700:4700::1111"), true);
+  assert.equal(isPublicIPv6("3fff::1"), true);
   for (const ip of ["::1","fc00::1","fe80::1","2001:db8::1","2002::1","::ffff:127.0.0.1"])
     assert.equal(isPublicIPv6(ip), false, ip);
 });
