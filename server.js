@@ -171,7 +171,7 @@ function isPublicIPv4(ip) {
   const [a,b] = p;
   return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)));
+    (a === 192 && (b === 0 || b === 168)) || (a === 198 && (b === 18 || b === 19)) || (a === 203 && b === 0));
 }
 async function assertPublicHost(url) {
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -180,11 +180,11 @@ async function assertPublicHost(url) {
   if (version === 4 && !isPublicIPv4(host)) throw new Error("Private IP blocked");
   if (version === 6) {
     const normalized = host.toLowerCase();
-    if (normalized === "::1" || normalized === "::" || normalized.startsWith("fc") || normalized.startsWith("fd") || normalized.startsWith("fe80:") || normalized.startsWith("::ffff:")) throw new Error("Private IPv6 blocked");
+    if (!/^[23]/.test(normalized)) throw new Error("Non-global IPv6 blocked");
   }
   if (!version) {
     const records = await lookup(host, { all: true, verbatim: true });
-    if (!records.length || records.some(record => record.family === 4 ? !isPublicIPv4(record.address) : (record.address === "::1" || record.address.startsWith("fc") || record.address.startsWith("fd") || record.address.startsWith("fe80:") || record.address.startsWith("::ffff:")))) {
+    if (!records.length || records.some(record => record.family === 4 ? !isPublicIPv4(record.address) : (!/^[23]/.test(record.address.toLowerCase())))) {
       throw new Error("Host resolves to a non-public address");
     }
   }
@@ -525,7 +525,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
     const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
     const searchText = latestText.toLowerCase();
-    const wantsWebSearch = ["search", "browse", "look up", "google", "find online", "check online", "internet", "web", "latest", "newest", "current", "right now", "today", "this week", "recent", "price today", "weather today", "source links"].some(term => searchText.includes(term));
+    const wantsWebSearch = /https?:\/\//i.test(latestText) || ["search", "browse", "look up", "google", "find online", "check online", "internet", "web", "latest", "newest", "current", "right now", "today", "this week", "recent", "price today", "weather today", "source links"].some(term => searchText.includes(term));
     if (wantsWebSearch) {
       try {
         const directUrls = [...latestText.matchAll(/https?:\/\/[^\s<>"']+/gi)].map(match => match[0].replace(/[),.;]+$/, "")).slice(0, 2);
