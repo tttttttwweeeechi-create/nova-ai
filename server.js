@@ -10,7 +10,7 @@ import sharp from "sharp";
 dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
-app.use(express.json({ limit: "12mb" }));
+app.use(express.json({ limit: "16mb" }));
 app.get("/kingas-social-preview.png", async (_req, res) => {
   try {
     const png = await sharp(path.join(root, "public", "kingas-social-preview.svg"))
