@@ -363,8 +363,7 @@ export async function researchForMessage(messages, signal) {
     const sources = pageResults.filter(Boolean).filter(item => {
       try {
         const parsed = new URL(item.url);
-        const isHomepage = (parsed.pathname === "/" || parsed.pathname === "") &&
-          !/\b(?:research|study|report|announces|launches|releases|introduces|breakthrough|model|artificial intelligence|AI)\b/i.test(item.title);
+        const isHomepage = parsed.pathname === "/" || parsed.pathname === "";
         return !isHomepage;
       } catch { return false; }
     });
