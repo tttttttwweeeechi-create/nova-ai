@@ -1336,6 +1336,18 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         if (!data || data === "[DONE]") continue;
         try {
           const parsed = JSON.parse(data);
+          if (Array.isArray(parsed.kingas_sources) && parsed.kingas_sources.length) {
+            const providerSources = normalizeResearchSources(parsed.kingas_sources);
+            if (providerSources.length) {
+              try {
+                await persistKnowledgeItems(providerSources);
+                knowledgeBrowser.items = mergeKnowledgeItems(knowledgeBrowser.items, providerSources, 500);
+                recordAdminDiagnostic("brain_learning_capture", "Saved " + providerSources.length + " provider citation records.", 200, activeModel);
+              } catch (learningError) {
+                recordAdminDiagnostic("brain_learning_capture_failed", learningError, null, activeModel);
+              }
+            }
+          }
           const delta = parsed.choices?.[0]?.delta?.content;
           if (typeof delta === "string" && delta) res.write("data: " + JSON.stringify({ delta }) + "\n\n");
           if (parsed.error) {
