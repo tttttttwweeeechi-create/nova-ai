@@ -129,13 +129,14 @@ $("#form").onsubmit=e=>{e.preventDefault();let t=$("#input").value;if(fileText)t
 // Google account sign-in: identity only; no Gmail inbox permissions are requested.
 let authStarted=false,authReady=false;
 async function initAuth(){
-  if(authStarted || !document.getElementById("googleButton")) return;
+  if(authStarted || (!document.getElementById("googleButton") && !document.getElementById("loginGoogleButton"))) return;
   if(!window.google?.accounts?.id) return;
   authStarted=true;
   try{
     const cfg=await fetch("/api/config").then(r=>r.json());
     if(!cfg.googleClientId){
-      $("#accountLabel").textContent="Login setup required";\n      $("#loginStatus").textContent="Google login is not configured yet. Add GOOGLE_CLIENT_ID in Render.";
+      $("#accountLabel").textContent="Login setup required";
+      $("#loginStatus").textContent="Google login is not configured yet. Add GOOGLE_CLIENT_ID in Render.";
       $("#googleButton").innerHTML='<span class="status">Google login is not configured</span>';
       authStarted=false;
       return;
@@ -147,7 +148,8 @@ async function initAuth(){
         showAccount(d.user);
       }catch(e){alert(e.message)}
     }});
-    google.accounts.id.renderButton($("#googleButton"),{theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"});\n    google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});\n    $("#loginStatus").textContent="Use your Google account to continue.";
+    google.accounts.id.renderButton($("#googleButton"),{theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"});
+    google.accounts.id.renderButton($("#loginGoogleButton"),{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});\n    $("#loginStatus").textContent="Use your Google account to continue.";
     authReady=true;
     const me=await fetch("/api/me").then(r=>r.json());
     if(me.signedIn)showAccount(me.user);
