@@ -4,7 +4,7 @@ export function normalizeAdminEmail(value) {
 
 export function isValidAdminEmail(value) {
   const email = normalizeAdminEmail(value);
-  return email.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 export function isOwnerAdmin(user, configuredOwnerEmail) {
