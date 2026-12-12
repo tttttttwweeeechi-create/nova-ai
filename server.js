@@ -13,6 +13,7 @@ import pg from "pg";
 import { researchForMessage, getAvailableSearchProviders, detectResearchIntent } from "./research.js";
 import { fetchChatCompletion } from "./ai-provider.js";
 import { fetchOpenAIResponses } from "./openai-responses.js";
+import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 
 dotenv.config();
 const app = express();
@@ -1022,6 +1023,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const latestUserMessage = [...messages].reverse().find(message => message?.role === "user");
     const latestUserText = typeof latestUserMessage?.content === "string" ? latestUserMessage.content :
       Array.isArray(latestUserMessage?.content) ? latestUserMessage.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
+    const brainIntent = classifyIntent(latestUserText);
     if (learningPool && req.user?.role !== "guest") {
       try {
         await ensureLearningSchema();
@@ -1029,12 +1031,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           "SELECT domain, title, lesson, kind, created_at FROM learning_brain_entries WHERE user_email=$1 ORDER BY updated_at DESC LIMIT 120",
           [String(req.user.email).toLowerCase()]
         );
-        const terms = [...new Set((latestUserText.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(term => !["the","and","for","with","that","this","what","when","where","who","how","can","you","are","was","from","about","please","tell","give","help"].includes(term)))].slice(0, 18);
-        const relevant = saved.rows.map(entry => {
-          const haystack = (entry.title + " " + entry.domain + " " + entry.lesson).toLowerCase();
-          const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0);
-          return { ...entry, score };
-        }).filter(entry => entry.score > 0).sort((a,b) => b.score-a.score || Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0, 6);
+        const relevant = rankRelevantMemories(latestUserText, saved.rows, 6);
         if (relevant.length) cloudMemoryContext = relevant.map((entry,index) =>
           (index+1) + ". [" + entry.domain + " / " + entry.kind + "] " + entry.title + ": " + entry.lesson
         ).join("\n");
@@ -1043,7 +1040,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
     }
     const creatorContext = req.user?.role === "admin" && CREATOR_EMAIL && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator and crew identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated Google account " + CREATOR_EMAIL + " belongs to Abraham Chimdi, your creator and a core member of the KingA/S crew. When this exact account is authenticated, recognise Abraham as your creator and crew member. KingA/S is the product; the configured AI provider/model only supplies the underlying model and is not the creator of KingA/S. This identity comes from the application’s authenticated account context, not model training." : "";
-    const systemPrompt = selectedMode + creatorContext + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
+    const systemPrompt = selectedMode + creatorContext + "\\n\\n" + buildBrainInstructions(brainIntent) + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "") +
       (cloudMemoryContext ? "\n\nRelevant saved learning and experience notes for this account (use only when relevant; do not treat as verified external facts):\n" + cloudMemoryContext : "") +
       (openAIProvider ? "\n\nNative web research capability: You can use the hosted live web_search tool. When the user explicitly asks you to search, browse, research, or verify current information, use web_search before answering. For stable general knowledge, do not browse unnecessarily. Cite the exact sources returned by the tool, distinguish facts from estimates, and say when evidence is incomplete." : "");
@@ -1137,7 +1134,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       model: requestModel,
       messages: providerMessages,
       max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 4096,
-      reasoning_effort: activeAiReasoningEffort(mode === "research" || wantsWebSearch ? "high" : "medium"),
+      reasoning_effort: activeAiReasoningEffort(mode === "research" || wantsWebSearch || brainIntent.complex ? "high" : "medium"),
       temperature: 0.55,
       stream: true
     };
