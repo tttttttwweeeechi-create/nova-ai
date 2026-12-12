@@ -87,7 +87,13 @@ export async function fetchChatCompletion({
       "Content-Type": "application/json"
     };
     const backupBody = backupRequestBody(originalBody, backupModel);
-    const backupResponse = await send(backupUrl + "/chat/completions", backupHeaders, backupBody, signal, fetchImpl);
+    let backupResponse = await send(backupUrl + "/chat/completions", backupHeaders, backupBody, signal, fetchImpl);
+    // A single short retry helps with transient independent-provider 5xx outages.
+    if ([502, 503, 504].includes(backupResponse.status)) {
+      await backupResponse.body?.cancel?.().catch?.(() => {});
+      await wait(350, signal);
+      backupResponse = await send(backupUrl + "/chat/completions", backupHeaders, backupBody, signal, fetchImpl);
+    }
     return {
       response: backupResponse,
       model: backupModel,
