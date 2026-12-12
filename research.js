@@ -105,6 +105,12 @@ async function safeGet(rawUrl, signal, maxBytes = MAX_PAGE_BYTES, redirects = 0)
     throw new Error("The webpage returned HTTP " + response.status + ".");
   return response;
 }
+export function readXmlTag(xml, tag) {
+  const name = String(tag || "");
+  if (!/^[a-z][a-z0-9:_-]*$/i.test(name)) return "";
+  const match = String(xml || "").match(new RegExp("<" + name + "\\b[^>]*>([\\s\\S]*?)</" + name + "\\s*>", "i"));
+  return match?.[1] || "";
+}
 function decode(value) {
   return String(value || "").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"')
     .replace(/&#39;|&#x27;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
@@ -208,7 +214,7 @@ async function search(query, signal) {
     { name: "Bing RSS", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q), parse(xml) {
       const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
-        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\s\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://www.bing.com") : null;
         if (url && title) results.push({ title, url, snippet: read("description") });
         if (results.length >= 5) break;
@@ -217,7 +223,7 @@ async function search(query, signal) {
     { name: "Yahoo RSS", url: "https://search.yahoo.com/rss?p=" + encodeURIComponent(q), parse(xml) {
       const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
-        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\s\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://search.yahoo.com") : null;
         if (url && title) results.push({ title, url, snippet: read("description") });
         if (results.length >= 5) break;
