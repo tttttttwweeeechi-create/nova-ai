@@ -53,27 +53,23 @@ app.put("/api/learning-brain", requireAuth, async (req, res) => {
     if (entries.length !== raw.length) return res.status(400).json({ error: "One or more learning entries are invalid." });
     await ensureLearningSchema();
     const email = String(req.user.email).toLowerCase();
-    await learningPool.query("BEGIN");
+    const client = await learningPool.connect();
     try {
+      await client.query("BEGIN");
+      await client.query("DELETE FROM learning_brain_entries WHERE user_email=$1", [email]);
       for (const entry of entries) {
-        await learningPool.query(
+        await client.query(
           `INSERT INTO learning_brain_entries (user_email, entry_id, domain, title, lesson, kind, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
-           ON CONFLICT (user_email, entry_id) DO UPDATE SET
-             domain=EXCLUDED.domain, title=EXCLUDED.title, lesson=EXCLUDED.lesson,
-             kind=EXCLUDED.kind, updated_at=NOW()`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())`,
           [email, entry.id, entry.domain, entry.title, entry.lesson, entry.kind, entry.createdAt]
         );
       }
-      await learningPool.query(
-        `DELETE FROM learning_brain_entries WHERE user_email=$1 AND entry_id NOT IN
-         (SELECT entry_id FROM learning_brain_entries WHERE user_email=$1 ORDER BY updated_at DESC LIMIT 120)`,
-        [email]
-      );
-      await learningPool.query("COMMIT");
+      await client.query("COMMIT");
     } catch (error) {
-      await learningPool.query("ROLLBACK");
+      await client.query("ROLLBACK");
       throw error;
+    } finally {
+      client.release();
     }
     res.json({ saved: entries.length });
   } catch (error) {
