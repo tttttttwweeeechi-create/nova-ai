@@ -234,6 +234,31 @@ app.get("/api/media/config", (_req, res) => {
     videoAvailable: false
   });
 });
+
+async function improveImagePrompt(original) {
+  if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") return original;
+  try {
+    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
+    const response = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify({
+        model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+        messages: [
+          { role: "system", content: "Rewrite the user's image idea as one vivid, specific prompt for a text-to-image model. Preserve the user's subject and intent. Add useful composition, lighting, setting, style and visual detail. Do not add text, watermarks, logos, or unrelated subjects. Output only the image prompt, with no explanation." },
+          { role: "user", content: original.slice(0, 1800) }
+        ],
+        max_completion_tokens: 220,
+        temperature: 0.45
+      })
+    });
+    if (!response.ok) return original;
+    const data = await response.json();
+    const improved = String(data.choices?.[0]?.message?.content || "").trim();
+    return improved.length >= 8 && improved.length <= 2400 ? improved : original;
+  } catch { return original; }
+}
 app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
   try {
     if (!cloudflareReady()) {
@@ -253,6 +278,7 @@ app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
     if (!/^[a-f0-9]{32}$/i.test(accountId)) {
       return res.status(503).json({ error: "Your Cloudflare Account ID in Render looks invalid. Copy the 32-character Account ID from your Cloudflare dashboard and update CLOUDFLARE_ACCOUNT_ID. Do not share your API token." });
     }
+    const improvedPrompt = await improveImagePrompt(prompt);
     const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
       accountId + "/ai/run/" + CLOUDFLARE_IMAGE_MODEL;
     const response = await fetch(endpoint, {
@@ -261,7 +287,7 @@ app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
         "Authorization": "Bearer " + apiToken,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt: improvedPrompt }),
       signal: AbortSignal.timeout(120000)
     });
     const contentType = response.headers.get("content-type") || "";
@@ -293,7 +319,7 @@ app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
       }
       const encoded = data.result?.image;
       if (typeof encoded === "string" && encoded.length) {
-        return res.json({ kind: "image", url: "data:image/png;base64," + encoded, model: CLOUDFLARE_IMAGE_MODEL });
+        return res.json({ kind: "image", url: "data:image/png;base64," + encoded, prompt: improvedPrompt, model: CLOUDFLARE_IMAGE_MODEL });
       }
       return res.status(502).json({ error: "Cloudflare returned JSON without an image. Please try again." });
     }
@@ -302,7 +328,7 @@ app.post("/api/media/generate", imageLimiter, requireAuth, async (req, res) => {
       return res.status(502).json({ error: "Cloudflare did not return image data. Please try again." });
     }
     const mime = contentType.split(";")[0].trim() || "image/png";
-    return res.json({ kind: "image", url: "data:" + mime + ";base64," + body.toString("base64"), model: CLOUDFLARE_IMAGE_MODEL });
+    return res.json({ kind: "image", url: "data:" + mime + ";base64," + body.toString("base64"), prompt: improvedPrompt, model: CLOUDFLARE_IMAGE_MODEL });
   } catch (error) {
     const message = error?.name === "TimeoutError"
       ? "Image generation took too long. Please try again."
