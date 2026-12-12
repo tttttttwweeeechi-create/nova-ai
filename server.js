@@ -27,6 +27,8 @@ app.get("/kingas-social-preview.png", async (_req, res) => {
 app.use(express.static(path.join(root, "public")));
 
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "asmanw212@gmail.com").trim().toLowerCase(); // Site-owner administrator account.
+const CREATOR_NAME = "Abraham Chimdi";
+const CREATOR_EMAIL = ADMIN_EMAIL;
 const COOKIE_NAME = "kingas_session";
 const sessionSecret = process.env.SESSION_SECRET;
 if (!sessionSecret) throw new Error("SESSION_SECRET required");
@@ -128,7 +130,7 @@ app.get("/api/config", (_req, res) => {
 });
 app.get("/api/me", (req, res) => {
   const session = getSession(req);
-  res.json({ signedIn: Boolean(session), user: session ? { email: session.email, name: session.name, picture: session.picture, role: session.role } : null });
+  res.json({ signedIn: Boolean(session), user: session ? { email: session.email, name: session.name, picture: session.picture, role: session.role, creator: session.role === "admin" && String(session.email || "").toLowerCase() === CREATOR_EMAIL, creatorName: session.role === "admin" && String(session.email || "").toLowerCase() === CREATOR_EMAIL ? CREATOR_NAME : null } : null });
 });
 app.post("/api/auth/google", authLimiter, async (req, res) => {
   try {
@@ -201,7 +203,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
     const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
     const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
-    const systemPrompt = selectedMode + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
+    const creatorContext = req.user?.role === "admin" && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated user is Abraham Chimdi, your creator and site administrator. Address him naturally; do not claim he created the underlying AI model or OpenAI. Do not claim this identity is based on model training; it is application-provided context." : "";
+    const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
     const history = messages.slice(-40).map(m => ({
       role: m.role === "assistant" ? "assistant" : "user",
