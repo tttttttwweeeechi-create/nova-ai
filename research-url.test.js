@@ -21,3 +21,8 @@ test("rejects unsafe schemes, credentials, and malformed URLs", () => {
   assert.equal(unwrapSearchUrl("https://user:pass@example.com"), null);
   assert.equal(unwrapSearchUrl("not a url"), null);
 });
+
+test("resolves protocol-relative search redirect links against the provider origin", () => {
+  const target = encodeURIComponent("https://example.net/page");
+  assert.equal(unwrapSearchUrl("//duckduckgo.com/l/?uddg=" + target, "https://html.duckduckgo.com"), "https://example.net/page");
+});
