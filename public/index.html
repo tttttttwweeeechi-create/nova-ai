@@ -701,7 +701,7 @@ function buildPreviewDocument(){
   card.append(heading,note,controls,summary,chart,tableWrap,footer);
   $("#messages").append(card);
   let sortIndex=-1,ascending=true,filtered=[];
-  const escapeCSV=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const escapeCSV=v=>{let s=String(v??"");if(/^[\\s]*[=+@\\-]/.test(s))s="\'"+s;return '"' + s.replace(/"/g,'""') + '"' };
   const drawChart=()=>{
    const ctx=chart.getContext("2d"),w=chart.width=Math.max(300,Math.floor(chart.clientWidth*devicePixelRatio)),h=chart.height=190*devicePixelRatio;
    ctx.clearRect(0,0,w,h);ctx.fillStyle="#0b1120";ctx.fillRect(0,0,w,h);
