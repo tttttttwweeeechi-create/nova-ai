@@ -27,7 +27,8 @@ export function isPublicIPv6(address) {
   if (ip.startsWith("::ffff:") || ip === "::" || ip === "::1") return false;
   // Only global-unicast 2000::/3 is eligible. Exclude documentation,
   // benchmarking, ORCHID, and 6to4 transition ranges.
-  if (!/^2[0-9a-f]{0,3}:/.test(ip)) return false;
+  const firstHextet = Number.parseInt(ip.split(":")[0], 16);
+  if (!Number.isInteger(firstHextet) || firstHextet < 0x2000 || firstHextet > 0x3fff) return false;
   if (/^2001:db8:/.test(ip) || /^2001:10:/.test(ip) ||
       /^2001:20:/.test(ip) || /^2002:/.test(ip)) return false;
   return true;
@@ -147,36 +148,120 @@ function parseResults(html, provider) {
   return out;
 }
 async function search(query, signal) {
-  const providers = [
-    { name: "Bing RSS", id: "bing", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query) },
-    { name: "DuckDuckGo", id: "ddg", url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query) }
-  ];
-  const errors = [];
-  for (const p of providers) {
+  const q = String(query || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  if (!q) throw new Error("Please provide a topic to search for.");
+  const normalize = items => (items || []).flatMap(item => {
     try {
-      const response = await fetch(p.url, {
-        headers: { "User-Agent": USER_AGENT, "Accept": "text/html,application/xml" },
-        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
-      });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const html = await response.text();
-      if (html.length > MAX_SEARCH_BYTES) throw new Error("Search response too large.");
-      const results = parseResults(html, p.id);
-      if (results.length) return results;
-      throw new Error("No parseable results.");
+      const url = new URL(String(item.url || ""));
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return [];
+      return [{ title: decode(item.title).slice(0, 240) || url.hostname, url: url.href, snippet: decode(item.snippet).slice(0, 1200) }];
+    } catch { return []; }
+  }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 5);
+
+  const apiProviders = [];
+  const tavilyKey = String(process.env.TAVILY_API_KEY || "").trim();
+  const braveKey = String(process.env.BRAVE_API_KEY || "").trim();
+  const serperKey = String(process.env.SERPER_API_KEY || "").trim();
+  if (tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tavilyKey },
+      body: JSON.stringify({ query: q, max_results: 5, search_depth: "basic", include_answer: false }),
+      redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    return normalize((data.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.content })));
+  }});
+  if (braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
+    const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(q) + "&count=5&safesearch=moderate", {
+      headers: { "Accept": "application/json", "X-Subscription-Token": braveKey },
+      redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    return normalize((data.web?.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.description })));
+  }});
+  if (serperKey) apiProviders.push({ name: "Serper", run: async () => {
+    const response = await fetch("https://google.serper.dev/search", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": serperKey },
+      body: JSON.stringify({ q, num: 5 }), redirect: "error",
+      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    return normalize((data.organic || []).map(r => ({ title: r.title, url: r.link, snippet: r.snippet })));
+  }});
+
+  const failures = [];
+  for (const provider of apiProviders) {
+    try {
+      const results = await provider.run();
+      if (results.length) return results.map(result => ({ ...result, provider: provider.name }));
+      failures.push(provider.name + ": no results");
     } catch (error) {
       if (signal?.aborted) throw error;
-      errors.push(p.name + ": " + String(error.message || error).slice(0,100));
+      failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
     }
   }
-  throw new Error(errors.join("; ") || "No search provider returned results.");
+
+  const fallbackProviders = [
+    { name: "Bing RSS", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q), parse(xml) {
+      const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+      for (const item of items) {
+        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://www.bing.com") : null;
+        if (url && title) results.push({ title, url, snippet: read("description") });
+        if (results.length >= 5) break;
+      } return results;
+    }},
+    { name: "Yahoo RSS", url: "https://search.yahoo.com/rss?p=" + encodeURIComponent(q), parse(xml) {
+      const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+      for (const item of items) {
+        const read = tag => { const m = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return m ? decode(m[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : ""; };
+        const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://search.yahoo.com") : null;
+        if (url && title) results.push({ title, url, snippet: read("description") });
+        if (results.length >= 5) break;
+      } return results;
+    }},
+    { name: "DuckDuckGo", url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), parse(html) {
+      const results = [];
+      for (const part of html.split("<a")) {
+        const end = part.indexOf(">"); if (end < 0) continue;
+        const tag = part.slice(0, end + 1); if (!tag.includes("result__a")) continue;
+        const href = tag.match(/href=["']([^"']+)["']/i)?.[1];
+        const title = decode(part.slice(end + 1).split("</a>")[0]);
+        const url = href ? unwrapSearchUrl(href.replace(/&amp;/g, "&")) : null;
+        if (url && title) results.push({ title, url, snippet: "" });
+        if (results.length >= 5) break;
+      } return results;
+    }}
+  ];
+  for (const provider of fallbackProviders) {
+    try {
+      const response = await fetch(provider.url, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml", "Accept-Language": "en-US,en;q=0.9" },
+        redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const body = await response.text();
+      if (body.length > MAX_SEARCH_BYTES) throw new Error("Search response exceeded size limit");
+      if (/captcha|unusual traffic|anomaly/i.test(body.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
+      const results = normalize(provider.parse(body));
+      if (results.length) return results.map(result => ({ ...result, provider: provider.name }));
+      throw new Error("No parseable results");
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      failures.push(provider.name + ": " + String(error?.message || error).slice(0, 120));
+    }
+  }
+  throw new Error("All live search providers failed (" + failures.join("; ") + ")");
 }
 export function detectResearchIntent(message) {
   const text = String(message || "").trim();
   if (!text) return false;
   if (/https?:\/\/\S+/i.test(text)) return true;
   if (/\b(search|look\s*up|browse|google|find online|check online|research)\b/i.test(text)) return true;
-  return /\b(latest|current|currently|today|tonight|right now|this week|this month|this year|recent|breaking|2026|2025|price today|weather today|live score|who won|has .* happened|is .* still)\b/i.test(text);
+  return /\\b(latest|current|currently|today|tonight|right now|this week|this month|this year|recent|breaking|2026|2025|price today|weather today|live score|who won|has .* happened|is .* still|who is (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach)|who's (?:the )?(?:ceo|president|prime minister|leader|governor|mayor|owner|manager|coach))\\b/i.test(text);
 }
 export async function researchForMessage(messages, signal) {
   const last = [...(Array.isArray(messages) ? messages : [])].reverse().find(m => m?.role === "user");
