@@ -285,18 +285,22 @@ export async function researchForMessage(messages, signal) {
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
       await search(query || message, signal);
-    for (const item of targets.slice(0,5)) {
+    const pageResults = await Promise.all(targets.slice(0, 3).map(async item => {
       try {
         const response = await safeGet(item.url, signal);
         const type = String(response.headers["content-type"] || "").toLowerCase();
         if (!type.includes("text/html") && !type.includes("text/plain") && !type.includes("application/xhtml+xml"))
           throw new Error("Not a readable HTML or text page.");
-        const title = response.body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+        const title = response.body.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1];
         const text = type.includes("text/plain") ? response.body.slice(0,10000) : pageText(response.body);
         if (!text) throw new Error("No readable text was found.");
-        sources.push({ title: decode(title) || item.title, url: item.url, text });
-      } catch (error) { failures.push(String(error.message || error).slice(0,140)); }
-    }
+        return { title: decode(title) || item.title, url: item.url, text };
+      } catch (error) {
+        failures.push(String(error.message || error).slice(0,140));
+        return null;
+      }
+    }));
+    sources.push(...pageResults.filter(Boolean));
     const context = sources.map((s,i) => (i+1)+". "+s.title+"\nURL: "+s.url+"\nPage text:\n"+s.text).join("\n\n");
     return {
       attempted: true,
