@@ -13,6 +13,7 @@ import pg from "pg";
 import { researchForMessage, getAvailableSearchProviders, detectResearchIntent } from "./research.js";
 import { fetchChatCompletion } from "./ai-provider.js";
 import { fetchOpenAIResponses } from "./openai-responses.js";
+import { extractGroqCitationSources } from "./provider-citations.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
@@ -1259,6 +1260,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     if (groqNativeSearchEligible && wantsWebSearch) {
       requestBody.tools = [{ type: "browser_search" }];
       requestBody.tool_choice = "required";
+      requestBody.citation_options = "enabled";
       requestBody.stream = false; // Groq's documented built-in browser-search request format.
       requestBody.reasoning_effort = activeAiReasoningEffort("low");
     }
@@ -1292,7 +1294,18 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     }
     if (groqNativeSearchEligible && wantsWebSearch) {
       const payload = await response.json().catch(() => ({}));
-      const answer = String(payload.choices?.[0]?.message?.content || "").trim();
+      const groqMessage = payload.choices?.[0]?.message || {};
+      const answer = String(groqMessage.content || "").trim();
+      const providerSources = normalizeResearchSources(extractGroqCitationSources(groqMessage));
+      if (providerSources.length) {
+        try {
+          await persistKnowledgeItems(providerSources);
+          knowledgeBrowser.items = mergeKnowledgeItems(knowledgeBrowser.items, providerSources, 500);
+          recordAdminDiagnostic("brain_learning_capture", "Saved " + providerSources.length + " Groq browser-search citation records.", 200, activeModel);
+        } catch (learningError) {
+          recordAdminDiagnostic("brain_learning_capture_failed", learningError, null, activeModel);
+        }
+      }
       if (!answer) {
         recordAdminDiagnostic("groq_browser_search_empty", "Groq browser search returned an empty answer.", 502, activeModel);
         return res.status(502).json({ error: "KingA/S couldn't complete that web search. Please try again." });
@@ -1309,6 +1322,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       for (let offset = 0; offset < answer.length; offset += 1200) {
         res.write("data: " + JSON.stringify({ delta: answer.slice(offset, offset + 1200) }) + "\n\n");
       }
+      if (providerSources.length) res.write("data: " + JSON.stringify({ kingas_sources: providerSources }) + "\n\n");
       res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
       res.end();
       return;
