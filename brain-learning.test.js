@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions } from "./brain-learning.js";
+import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
 
 test("normalizes safe source records and deduplicates URLs", () => {
   const items = normalizeResearchSources([
@@ -36,4 +36,23 @@ test("empty evidence explicitly prevents verification claims", () => {
   const review = assessEvidenceCoverage([]);
   assert.equal(review.status, "no_readable_sources");
   assert.match(buildEvidenceReviewInstructions(review), /Do not claim that live facts were verified/);
+});
+
+test("recalls recent knowledge with explicit background-only warning", () => {
+  const now = Date.parse("2026-12-12T00:00:00.000Z");
+  const context = buildKnowledgeRecallContext([{
+    title: "Reference", url: "https://example.org/facts", snippet: "Useful excerpt",
+    fetchedAt: "2026-12-11T00:00:00.000Z"
+  }], { now });
+  assert.match(context, /background reference only/);
+  assert.match(context, /https:\/\/example.org\/facts/);
+});
+
+test("does not recall expired or future-dated records", () => {
+  const now = Date.parse("2026-12-12T00:00:00.000Z");
+  const context = buildKnowledgeRecallContext([
+    { title: "Old", url: "https://old.example/a", fetchedAt: "2024-01-01T00:00:00.000Z" },
+    { title: "Future", url: "https://future.example/a", fetchedAt: "2027-01-01T00:00:00.000Z" }
+  ], { now, maxAgeDays: 90 });
+  assert.equal(context, "");
 });
