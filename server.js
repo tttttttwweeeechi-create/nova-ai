@@ -718,7 +718,7 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     role: "admin",
     adminEmail: ADMIN_EMAIL,
     aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY"),
-    model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+    model: process.env.AI_MODEL || (String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "gpt-6.3-astra" : "openai/gpt-oss-120b"),
     aiProvider: String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "OpenAI Responses API with native web search" : (process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API"),
     googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
     imageConfigured: cloudflareReady(),
@@ -769,7 +769,8 @@ app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
     imageGeneration: { configured: Boolean(String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() && String(process.env.CLOUDFLARE_API_TOKEN || "").trim()) }
   };
   try {
-    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
+    const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
+    const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
