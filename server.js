@@ -148,7 +148,7 @@ const noGuests = (req, res, next) => req.user?.role === "guest"
   : next();
 
 function decodeSearchText(value) {
-  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 async function searchWeb(query) {
   const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 240));
@@ -161,7 +161,7 @@ async function searchWeb(query) {
   const results = [];
   const blocks = html.split(/<div[^>]+class="[^"]*result results_links[^"]*"/i).slice(1, 7);
   for (const block of blocks) {
-    const link = block.match(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/i);
+    const link = block.match(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!link) continue;
     let href = link[1].replace(/&amp;/g, "&");
     try {
@@ -169,7 +169,7 @@ async function searchWeb(query) {
       if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
       const target = new URL(href);
       if (target.protocol !== "https:" || target.hostname === "localhost" || target.hostname.endsWith(".local")) continue;
-      const snippetMatch = block.match(/class="result__snippet"[^>]*>([\\s\\S]*?)<\\/div>/i);
+      const snippetMatch = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
       results.push({ title: decodeSearchText(link[2]), url: target.href, snippet: decodeSearchText(snippetMatch?.[1] || "") });
     } catch {}
   }
@@ -425,18 +425,18 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     let webContext = "";
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
     const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
-    const wantsWebSearch = /\\b(search (the )?(web|internet|website)|browse (the )?(web|internet)|look (it )?up online|find (this|that|it) online|latest (news|price|version|update)|current (news|price|version|status)|today('s)? (news|weather|price))\\b/i.test(latestText);
+    const wantsWebSearch = /\b(search (the )?(web|internet|website)|browse (the )?(web|internet)|look (it )?up online|find (this|that|it) online|latest (news|price|version|update)|current (news|price|version|status)|today('s)? (news|weather|price))\b/i.test(latestText);
     if (wantsWebSearch) {
       try {
         const results = await searchWeb(latestText);
         if (results.length) {
-          webContext = "\\n\\nLive web search results (retrieved just now). Use these as external evidence, distinguish source claims from verified facts, and include the relevant clickable URLs in your answer. If results are insufficient, say so; never pretend to have read full pages.\\n" + results.map((item, i) => (i + 1) + ". " + item.title + "\\nURL: " + item.url + "\\nSnippet: " + item.snippet).join("\\n\\n");
+          webContext = "\n\nLive web search results (retrieved just now). Use these as external evidence, distinguish source claims from verified facts, and include the relevant clickable URLs in your answer. If results are insufficient, say so; never pretend to have read full pages.\n" + results.map((item, i) => (i + 1) + ". " + item.title + "\nURL: " + item.url + "\nSnippet: " + item.snippet).join("\n\n");
         } else {
-          webContext = "\\n\\nA live web search was attempted but returned no usable results. Tell the user honestly and do not invent sources.";
+          webContext = "\n\nA live web search was attempted but returned no usable results. Tell the user honestly and do not invent sources.";
         }
       } catch (error) {
         recordAdminDiagnostic("web_search_error", error, 502);
-        webContext = "\\n\\nLive web search failed this time. Be transparent that you could not search; do not claim that you did.";
+        webContext = "\n\nLive web search failed this time. Be transparent that you could not search; do not claim that you did.";
       }
     }
 
