@@ -63,7 +63,10 @@ const authLimiter = rateLimit({
   limit: 10,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many sign-in attempts. Please try again later." }
+  handler: (_req, res) => {
+    recordAdminDiagnostic("auth_throttle", "Sign-in protection activated");
+    res.status(429).json({ error: "Please wait a moment before trying to sign in again." });
+  }
 });
 // Signed-in users are limited independently. Guests share an IP bucket so
 // they cannot reset their chat allowance by creating a fresh guest session.
@@ -220,8 +223,7 @@ app.get("/api/admin/diagnostics", requireAdmin, (_req, res) => {
 app.get("/api/status", (_req, res) => {
   res.json({
     online: true,
-    aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY"),
-    model: process.env.AI_MODEL || "openai/gpt-oss-120b"
+    aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY")
   });
 });
 
