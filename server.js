@@ -130,6 +130,10 @@ const activeAiApiKey = () => String(
     : process.env.AI_API_KEY || ""
 ).trim();
 const isOpenAIProvider = () => String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
+const activeAiBaseUrl = () => String(
+  isOpenAIProvider() ? process.env.OPENAI_BASE_URL || "https://api.openai.com/v1"
+    : process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
+).replace(/\/$/, "");
 const activeAiModel = fallback => isOpenAIProvider()
   ? String(process.env.OPENAI_MODEL || "gpt-6.3-astra").trim()
   : String(process.env.AI_MODEL || fallback).trim();
@@ -753,7 +757,7 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
   const prompt = url ? "Use live web search to find and summarize this webpage: " + url : "Search the web for " + query;
   try {
     if (String(process.env.AI_PROVIDER || "").toLowerCase() === "openai") {
-      const base = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+      const base = activeAiBaseUrl();
       const completion = await fetchOpenAIResponses({
         url: base + "/responses",
         headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
@@ -823,7 +827,7 @@ app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
   };
   try {
     const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
-    const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
+    const base = activeAiBaseUrl();
     const model = activeAiModel("openai/gpt-oss-120b");
     const response = await fetch(base + (openAIProvider ? "/responses" : "/chat/completions"), {
       method: "POST",
@@ -895,7 +899,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
       catch (error) { return res.status(400).json({ error: error.message }); }
     }
     const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
-    const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
+    const base = activeAiBaseUrl();
     const model = activeAiModel("openai/gpt-oss-120b");
     const system = [
       "You are KingA/S Project Builder. Create complete, usable front-end web projects such as websites, browser apps, and small browser games.",
@@ -977,7 +981,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       return res.status(503).json({ error: "KingA/S is temporarily unavailable. Please try again later." });
     }
     const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
-    const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
+    const base = activeAiBaseUrl();
     const selectedMode = typeof mode === "string" && Object.hasOwn(modes, mode) ? modes[mode] : modes.chat;
     const tone = Object.hasOwn(personalityInstructions, personality) ? personalityInstructions[personality] : personalityInstructions.friendly;
     const answerLength = Object.hasOwn(responseInstructions, responseStyle) ? responseInstructions[responseStyle] : responseInstructions.concise;
