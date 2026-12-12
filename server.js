@@ -124,6 +124,11 @@ app.use(express.static(path.join(root, "public")));
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase(); // Configure explicitly in the deployment environment.
 const CREATOR_NAME = "Abraham Chimdi";
 const CREATOR_EMAIL = String(process.env.CREATOR_EMAIL || "").trim().toLowerCase();
+const activeAiApiKey = () => String(
+  String(process.env.AI_PROVIDER || "").toLowerCase() === "openai"
+    ? process.env.OPENAI_API_KEY || ""
+    : process.env.AI_API_KEY || ""
+).trim();
 const COOKIE_NAME = "kingas_session";
 const adminDiagnostics = [];
 function recordAdminDiagnostic(kind, error, status = null, model = null) {
@@ -717,7 +722,7 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
   res.json({
     role: "admin",
     adminEmail: ADMIN_EMAIL,
-    aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY"),
+    aiConnected: Boolean(activeAiApiKey() && !activeAiApiKey().startsWith("YOUR_PRIVATE_")),
     model: process.env.AI_MODEL || (String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "gpt-6.3-astra" : "openai/gpt-oss-120b"),
     aiProvider: String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "OpenAI Responses API with native web search" : (process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API"),
     googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
@@ -774,7 +779,7 @@ app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
     const model = process.env.AI_MODEL || (openAIProvider ? "gpt-6.3-astra" : "openai/gpt-oss-120b");
     const response = await fetch(base + (openAIProvider ? "/responses" : "/chat/completions"), {
       method: "POST",
-      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify(openAIProvider ? {
         model, instructions: "Reply with the single word OK.", input: "Run the connection test.",
@@ -821,14 +826,14 @@ app.post("/api/admin/browser/refresh", requireAdmin, async (_req, res) => {
 app.get("/api/status", (_req, res) => {
   res.json({
     online: true,
-    aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY")
+    aiConnected: Boolean(activeAiApiKey() && !activeAiApiKey().startsWith("YOUR_PRIVATE_"))
   });
 });
 
 
 app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async (req, res) => {
   try {
-    if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
+    if (!activeAiApiKey() || activeAiApiKey().startsWith("YOUR_PRIVATE_")) {
       recordAdminDiagnostic("project_generation_configuration", "AI provider is not configured");
       return res.status(503).json({ error: "Project creation is temporarily unavailable. Please try again later." });
     }
@@ -857,7 +862,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
     const userContent = JSON.stringify({ request: prompt, existingProject: existingFiles.length ? existingFiles : undefined });
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
-      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
       signal: AbortSignal.timeout(90000),
       body: JSON.stringify({
         model,
@@ -919,7 +924,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
   try {
     const { messages, mode = "chat", memory = "", personality = "friendly", responseStyle = "concise" } = req.body ?? {};
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: "Please send a message first." });
-    if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") {
+    if (!activeAiApiKey() || activeAiApiKey().startsWith("YOUR_PRIVATE_")) {
       recordAdminDiagnostic("chat_configuration", "AI_API_KEY is missing or not configured");
       return res.status(503).json({ error: "KingA/S is temporarily unavailable. Please try again later." });
     }
@@ -1039,7 +1044,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       stream: true
     };
     const requestSignal = AbortSignal.any([requestController.signal, AbortSignal.timeout(120000)]);
-    const requestHeaders = { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" };
+    const requestHeaders = { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" };
     const completion = openAIProvider
       ? await fetchOpenAIResponses({
           url: base + "/responses", headers: requestHeaders, signal: requestSignal,
@@ -1128,12 +1133,12 @@ app.get("/api/media/config", (_req, res) => {
 });
 
 async function improveImagePrompt(original) {
-  if (!process.env.AI_API_KEY || process.env.AI_API_KEY === "YOUR_PRIVATE_API_KEY") return original;
+  if (!activeAiApiKey() || activeAiApiKey().startsWith("YOUR_PRIVATE_")) return original;
   try {
     const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
-      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
         model: process.env.AI_MODEL || "openai/gpt-oss-120b",
