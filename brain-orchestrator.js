@@ -135,6 +135,7 @@ export function buildOrchestrationInstructions(plan) {
     "Selected route: " + String(safePlan.route || "general") + ".",
     "Available tools actually prepared for this turn: " + (tools.length ? tools.join(", ") : "none") + ". Do not claim to have used any other tool.",
     "Work through this task plan: " + (steps.length ? steps.map((step, index) => (index + 1) + ". " + step).join(" ") : "Answer directly."),
+    "Evidence review: compare publication dates and source quality; prefer primary sources for important claims; when credible sources conflict, describe the disagreement instead of hiding it or inventing a resolution.",
     "Quality gate: verify arithmetic and important factual claims; distinguish retrieved evidence from inference; disclose missing tests, missing sources, and uncertainty.",
     "Never expose hidden reasoning. Give the user a concise explanation of the method and a checkable result."
   ].join("\n");
