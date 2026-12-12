@@ -644,9 +644,7 @@ function buildPreviewDocument(){
  if(/<head[^>]*>/i.test(source))source=source.replace(/<head[^>]*>/i,match=>match+policy);
  else source=source.replace(/<html[^>]*>/i,match=>match+"<head>"+policy+"</head>");
  if(css){const style="<style>"+css.replace(/<\/style/gi,"<\\/style")+"</style>";if(/<\/head>/i.test(source))source=source.replace(/<\/head>/i,style+"</head>");else source=style+source}
- if(js){const script="<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt>";if(/<\/body>/i.test(source))source=source.replace(/<\/body>/i,script+"
-
-</body>");else source+=script}
+ if(js){const script="<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt>";if(/<\/body>/i.test(source))source=source.replace(/<\/body>/i,script+"</body>");else source+=script}
  return source;
 }
 function previewBuilder(){
