@@ -247,6 +247,49 @@ async function searchWeb(query) {
   const q = String(query || "").slice(0, 300);
   const providers = [
     {
+      name: "Bing RSS",
+      url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q),
+      parse(xml) {
+        const results = [];
+        const items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+        for (const item of items) {
+          const read = tag => {
+            const match = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i"));
+            return match ? decodeSearchText(match[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : "";
+          };
+          const title = read("title");
+          const rawUrl = read("link");
+          const url = rawUrl ? unwrapSearchUrl(rawUrl, "https://www.bing.com") : null;
+          const snippet = read("description");
+          if (url && title && !results.some(item => item.url === url)) results.push({ title, url, snippet });
+          if (results.length >= 5) break;
+        }
+        return results;
+      }
+    },
+    {
+      name: "Yahoo RSS",
+      url: "https://search.yahoo.com/rss?p=" + encodeURIComponent(q),
+      parse(xml) {
+        const results = [];
+        const items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+        for (const item of items) {
+          const read = tag => {
+            const match = item.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i"));
+            return match ? decodeSearchText(match[1].replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "")) : "";
+          };
+          const title = read("title");
+          const rawUrl = read("link");
+          const url = rawUrl ? unwrapSearchUrl(rawUrl, "https://search.yahoo.com") : null;
+          const snippet = read("description");
+          if (url && title && !results.some(item => item.url === url)) results.push({ title, url, snippet });
+          if (results.length >= 5) break;
+        }
+        return results;
+      }
+    },
+    {
+    {
       name: "DuckDuckGo",
       url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q),
       parse(html) {
@@ -446,6 +489,47 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
 app.get("/api/admin/diagnostics", requireAdmin, (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ diagnostics: adminDiagnostics.slice(0, 30) });
+});
+
+app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const report = {
+    timestamp: new Date().toISOString(),
+    ai: { ok: false, detail: "Not tested" },
+    webSearch: { ok: false, detail: "Not tested" },
+    googleSignIn: { configured: Boolean(process.env.GOOGLE_CLIENT_ID) },
+    imageGeneration: { configured: Boolean(String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() && String(process.env.CLOUDFLARE_API_TOKEN || "").trim()) }
+  };
+  try {
+    const base = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
+    const response = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        model: process.env.AI_MODEL || "openai/gpt-oss-120b",
+        messages: [{ role: "user", content: "Reply with the single word OK." }],
+        max_completion_tokens: 12,
+        temperature: 0
+      })
+    });
+    if (!response.ok) {
+      report.ai.detail = "AI provider returned HTTP " + response.status;
+    } else {
+      const data = await response.json();
+      const answer = String(data.choices?.[0]?.message?.content || "").trim();
+      report.ai = { ok: Boolean(answer), detail: answer ? "AI provider answered successfully." : "Provider returned an empty answer." };
+    }
+  } catch (error) {
+    report.ai.detail = error?.name === "TimeoutError" ? "AI provider test timed out." : "AI provider connection failed.";
+  }
+  try {
+    const results = await searchWeb("KingA/S web search connectivity test");
+    report.webSearch = { ok: results.length > 0, resultCount: results.length, detail: results.length ? "Search provider returned results." : "No search results were returned." };
+  } catch (error) {
+    report.webSearch.detail = String(error?.message || "Search provider failed").slice(0, 300);
+  }
+  res.json(report);
 });
 
 app.get("/api/status", (_req, res) => {
