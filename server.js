@@ -18,6 +18,7 @@ import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
 import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin } from "./admin-access.js";
+import { estimateTokenCount, normalizeProviderUsage, buildUsageRecord } from "./usage-meter.js";
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
 
 dotenv.config();
@@ -725,6 +726,64 @@ async function ensureAdminSchema() {
   }).catch(error => { adminSchemaPromise = null; throw error; });
   await adminSchemaPromise;
 }
+let usageSchemaPromise = null;
+async function ensureUsageSchema() {
+  if (!learningPool) throw new Error("Persistent database is required for usage tracking.");
+  if (!usageSchemaPromise) usageSchemaPromise = learningPool.query(`
+    CREATE TABLE IF NOT EXISTS ai_usage_events (
+      id BIGSERIAL PRIMARY KEY,
+      account_email TEXT NOT NULL,
+      feature VARCHAR(32) NOT NULL,
+      provider VARCHAR(48) NOT NULL,
+      model VARCHAR(120) NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      usage_source VARCHAR(16) NOT NULL DEFAULT 'estimated',
+      estimated_cost_usd NUMERIC(16,8),
+      status VARCHAR(12) NOT NULL DEFAULT 'success',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS ai_usage_created_idx ON ai_usage_events (created_at DESC);
+    CREATE INDEX IF NOT EXISTS ai_usage_account_created_idx ON ai_usage_events (account_email, created_at DESC);
+  `).catch(error => { usageSchemaPromise = null; throw error; });
+  await usageSchemaPromise;
+}
+function configuredRate(name) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+async function recordAiUsage({ req, feature, provider, model, usage, inputText = "", outputText = "", status = "success", imageCost = false }) {
+  if (!learningPool || !req?.user?.email || req.user.role === "guest") return;
+  try {
+    const reported = normalizeProviderUsage(usage);
+    const inputTokens = reported?.inputTokens ?? estimateTokenCount(inputText);
+    const outputTokens = reported?.outputTokens ?? estimateTokenCount(outputText);
+    const ratePrefix = provider === "backup" ? "AI_BACKUP_COST" : "AI_COST";
+    const record = buildUsageRecord({
+      accountEmail: req.user.email, feature, provider, model, inputTokens, outputTokens,
+      usageSource: reported ? "provider" : "estimated",
+      inputRatePerMillion: configuredRate(ratePrefix + "_INPUT_USD_PER_1M"),
+      outputRatePerMillion: configuredRate(ratePrefix + "_OUTPUT_USD_PER_1M"),
+      status
+    });
+    if (imageCost) {
+      record.estimatedCostUsd = configuredRate("CLOUDFLARE_IMAGE_COST_PER_IMAGE_USD");
+      record.usageSource = "estimated";
+    }
+    await ensureUsageSchema();
+    await learningPool.query(
+      `INSERT INTO ai_usage_events
+       (account_email, feature, provider, model, input_tokens, output_tokens, usage_source, estimated_cost_usd, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [record.accountEmail, record.feature, record.provider, record.model, record.inputTokens,
+        record.outputTokens, record.usageSource, record.estimatedCostUsd, record.status]
+    );
+  } catch (error) {
+    recordAdminDiagnostic("usage_tracking_write", error, null, model);
+  }
+}
 async function lookupAdmin(email) {
   const normalized = String(email || "").trim().toLowerCase();
   if (!normalized) return null;
@@ -883,6 +942,50 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
     webSearchProviders: getAvailableSearchProviders(),
     recentIssueCount: adminDiagnostics.length
   });
+});
+app.get("/api/admin/usage", requireAdmin, requireOwner, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const days = Math.min(90, Math.max(1, Number.parseInt(req.query.days, 10) || 30));
+  try {
+    await ensureUsageSchema();
+    const totals = await learningPool.query(
+      `SELECT COUNT(*)::int AS requests,
+        COUNT(*) FILTER (WHERE status='success')::int AS successful_requests,
+        COUNT(*) FILTER (WHERE status='failed')::int AS failed_requests,
+        COALESCE(SUM(input_tokens),0)::bigint AS input_tokens,
+        COALESCE(SUM(output_tokens),0)::bigint AS output_tokens,
+        COALESCE(SUM(estimated_cost_usd),0)::numeric(16,8) AS estimated_cost_usd,
+        COUNT(*) FILTER (WHERE estimated_cost_usd IS NOT NULL)::int AS costed_requests,
+        COUNT(*) FILTER (WHERE usage_source='provider')::int AS provider_usage_requests
+       FROM ai_usage_events WHERE created_at >= NOW() - ($1::text || ' days')::interval`,
+      [days]
+    );
+    const groups = await learningPool.query(
+      `SELECT feature, provider, model, COUNT(*)::int AS requests,
+        COALESCE(SUM(input_tokens),0)::bigint AS input_tokens,
+        COALESCE(SUM(output_tokens),0)::bigint AS output_tokens,
+        COALESCE(SUM(estimated_cost_usd),0)::numeric(16,8) AS estimated_cost_usd,
+        COUNT(*) FILTER (WHERE estimated_cost_usd IS NOT NULL)::int AS costed_requests
+       FROM ai_usage_events WHERE created_at >= NOW() - ($1::text || ' days')::interval
+       GROUP BY feature, provider, model ORDER BY requests DESC LIMIT 40`,
+      [days]
+    );
+    const accounts = await learningPool.query(
+      `SELECT account_email AS email, COUNT(*)::int AS requests,
+        COALESCE(SUM(input_tokens + output_tokens),0)::bigint AS total_tokens,
+        COALESCE(SUM(estimated_cost_usd),0)::numeric(16,8) AS estimated_cost_usd
+       FROM ai_usage_events WHERE created_at >= NOW() - ($1::text || ' days')::interval
+       GROUP BY account_email ORDER BY requests DESC LIMIT 50`,
+      [days]
+    );
+    res.json({ days, totals: totals.rows[0], groups: groups.rows, accounts: accounts.rows,
+      pricingConfigured: configuredRate("AI_COST_INPUT_USD_PER_1M") !== null && configuredRate("AI_COST_OUTPUT_USD_PER_1M") !== null,
+      backupPricingConfigured: configuredRate("AI_BACKUP_COST_INPUT_USD_PER_1M") !== null && configuredRate("AI_BACKUP_COST_OUTPUT_USD_PER_1M") !== null,
+      imagePricingConfigured: configuredRate("CLOUDFLARE_IMAGE_COST_PER_IMAGE_USD") !== null });
+  } catch (error) {
+    recordAdminDiagnostic("usage_tracking_read", error);
+    res.status(503).json({ error: "Usage totals are temporarily unavailable." });
+  }
 });
 app.get("/api/admin/admins", requireAdmin, requireOwner, async (_req, res) => {
   try {
@@ -1158,6 +1261,7 @@ app.post("/api/projects/generate", requireAuth, noGuests, projectLimiter, async 
       recordAdminDiagnostic("project_generation_validation", error.message, 502, model);
       return res.status(502).json({ error: "The generated project needs another attempt. Please try again." });
     }
+    await recordAiUsage({ req, feature: "project-builder", provider: String(process.env.AI_PROVIDER || "groq"), model, usage: data.usage, inputText: system + userContent, outputText: output });
     return res.json({ files, previewAvailable: true });
   } catch (error) {
     recordAdminDiagnostic("project_generation_error", error, null, activeAiModel("openai/gpt-oss-120b"));
@@ -1405,9 +1509,11 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         }
       }
       if (!answer) {
+        await recordAiUsage({ req, feature: "chat", provider: "groq", model: activeModel, usage: payload.usage, inputText: JSON.stringify(providerMessages), outputText: answer, status: "failed" });
         recordAdminDiagnostic("groq_browser_search_empty", "Groq browser search returned an empty answer.", 502, activeModel);
         return res.status(502).json({ error: "KingA/S couldn't complete that web search. Please try again." });
       }
+      await recordAiUsage({ req, feature: "chat", provider: "groq", model: activeModel, usage: payload.usage, inputText: JSON.stringify(providerMessages), outputText: answer });
       recordAdminDiagnostic("groq_browser_search", "Groq native browser search returned a completed answer.", 200, activeModel);
       streaming = true;
       res.status(200);
@@ -1437,6 +1543,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     res.flushHeaders?.();
     const decoder = new TextDecoder();
     let buffer = "";
+    let streamedOutput = "";
+    let streamedUsage = null;
     for await (const chunk of response.body) {
       buffer += decoder.decode(chunk, { stream: true });
       const lines = buffer.split("\n");
@@ -1460,8 +1568,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
               }
             }
           }
+          if (parsed.kingas_usage || parsed.usage) streamedUsage = parsed.kingas_usage || parsed.usage;
           const delta = parsed.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) res.write("data: " + JSON.stringify({ delta }) + "\n\n");
+          if (typeof delta === "string" && delta) { streamedOutput += delta; res.write("data: " + JSON.stringify({ delta }) + "\n\n"); }
           if (parsed.error) {
             const detail = parsed.error.message || "AI provider stream failed.";
             recordAdminDiagnostic(/rate.?limit|too many requests|quota/i.test(detail) ? "provider_rate_limit" : "provider_stream_error", detail, null, activeModel);
@@ -1475,6 +1584,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         } catch {}
       }
     }
+    await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, usage: streamedUsage, inputText: JSON.stringify(providerMessages), outputText: streamedOutput });
     res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
     res.end();
   } catch (error) {
