@@ -33,4 +33,5 @@ test("creates bounded plans for research, images, and calculations", () => {
   assert.equal(plan.calculation.value, 4);
   assert.equal(plan.contextBudgetChars, 14000);
   assert.match(buildOrchestrationInstructions(plan), /Quality gate/);
+  assert.match(buildOrchestrationInstructions(plan), /sources conflict/);
 });
