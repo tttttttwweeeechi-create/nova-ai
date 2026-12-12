@@ -21,8 +21,8 @@ The default remains the existing Groq-compatible provider. To use the optional O
 
 - `AI_PROVIDER=openai`
 - `OPENAI_API_KEY`: an OpenAI API key (the existing `AI_API_KEY` remains reserved for the current Groq-compatible provider)
-- `AI_MODEL=gpt-6.3-astra` (optional; this is the default in OpenAI mode)
-- `AI_REASONING_EFFORT=high` (optional)
+- `OPENAI_MODEL=gpt-6.3-astra` (optional; this is the default in OpenAI mode and does not overwrite the existing provider's model)
+- `OPENAI_REASONING_EFFORT=high` (optional)
 - `AI_OPENAI_WEB_SEARCH=true` (optional; enabled by default in OpenAI mode)
 
 When `AI_PROVIDER=openai`, KingA/S uses the OpenAI Responses API at `https://api.openai.com/v1/responses`, the hosted `web_search` tool, and the configured reasoning model. For ordinary turns it uses medium reasoning by default; explicit research/current-information turns use high reasoning unless overridden. The existing provider continues to use its Chat Completions-compatible route.
