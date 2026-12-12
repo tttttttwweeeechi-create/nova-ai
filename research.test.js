@@ -2,6 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage } from "./research.js";
 
+test("research search query removes output instructions", async () => {
+  const { researchQueryForMessage } = await import("./research.js");
+  const result = researchQueryForMessage("Research the latest AI developments and give me five sources with working links and publication dates.");
+  assert.match(result, /AI developments/i);
+  assert.doesNotMatch(result, /give me five sources|working links|publication dates/i);
+});
 test("detects explicit web requests", () => {
   assert.equal(detectResearchIntent("Search the web for the latest AI news"), true);
 });
