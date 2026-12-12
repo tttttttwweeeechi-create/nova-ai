@@ -771,22 +771,26 @@ app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
   try {
     const openAIProvider = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai";
     const base = (process.env.AI_BASE_URL || (openAIProvider ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1")).replace(/\/$/, "");
-    const response = await fetch(base + "/chat/completions", {
+    const model = process.env.AI_MODEL || (openAIProvider ? "gpt-6.3-astra" : "openai/gpt-oss-120b");
+    const response = await fetch(base + (openAIProvider ? "/responses" : "/chat/completions"), {
       method: "POST",
       headers: { "Authorization": "Bearer " + process.env.AI_API_KEY, "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({
-        model: process.env.AI_MODEL || "openai/gpt-oss-120b",
-        messages: [{ role: "user", content: "Reply with the single word OK." }],
-        max_completion_tokens: 12,
-        temperature: 0
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify(openAIProvider ? {
+        model, instructions: "Reply with the single word OK.", input: "Run the connection test.",
+        max_output_tokens: 12, reasoning: { effort: "low" }, store: false
+      } : {
+        model, messages: [{ role: "user", content: "Reply with the single word OK." }],
+        max_completion_tokens: 12, temperature: 0
       })
     });
     if (!response.ok) {
       report.ai.detail = "AI provider returned HTTP " + response.status;
     } else {
       const data = await response.json();
-      const answer = String(data.choices?.[0]?.message?.content || "").trim();
+      const answer = openAIProvider
+        ? String(data.output_text || (data.output || []).flatMap(item => item.content || []).map(part => part.text || "").join("")).trim()
+        : String(data.choices?.[0]?.message?.content || "").trim();
       report.ai = { ok: Boolean(answer), detail: answer ? "AI provider answered successfully." : "Provider returned an empty answer." };
     }
   } catch (error) {
