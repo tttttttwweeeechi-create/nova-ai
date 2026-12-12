@@ -126,8 +126,11 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     adminEmail: ADMIN_EMAIL,
     aiConnected: Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "YOUR_PRIVATE_API_KEY"),
     model: process.env.AI_MODEL || "openai/gpt-oss-120b",
-    providerConfigured: Boolean(process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"),
-    googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID)
+    aiProvider: process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API",
+    googleSignInConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
+    imageConfigured: cloudflareReady(),
+    videoAvailable: false,
+    uptimeSeconds: process.uptime()
   });
 });
 
