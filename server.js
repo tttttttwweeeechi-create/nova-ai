@@ -206,9 +206,10 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const creatorContext = req.user?.role === "admin" && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated user is Abraham Chimdi, your creator and site administrator. Address him naturally; do not claim he created the underlying AI model or OpenAI. Do not claim this identity is based on model training; it is application-provided context." : "";
     const systemPrompt = selectedMode + creatorContext + "\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "");
-    const history = messages.slice(-40).map(m => ({
+    // Keep requests lean so KingA/S can start responding sooner.
+    const history = messages.slice(-24).map(m => ({
       role: m.role === "assistant" ? "assistant" : "user",
-      content: String(m.content ?? "").slice(0, 20000)
+      content: String(m.content ?? "").slice(0, 8000)
     }));
     const response = await fetch(base + "/chat/completions", {
       method: "POST",
@@ -217,8 +218,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       body: JSON.stringify({
         model: process.env.AI_MODEL || "openai/gpt-oss-120b",
         messages: [{ role: "system", content: systemPrompt }, ...history],
-        max_completion_tokens: 4096,
-        temperature: 0.65,
+        max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
+        temperature: 0.55,
         stream: true
       })
     });
