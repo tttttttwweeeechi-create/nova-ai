@@ -278,7 +278,10 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         : "KingA/S couldn't complete that request just now. Please try again.";
       return res.status(response.status === 429 ? 503 : 502).json({ error: userMessage });
     }
-    if (!response.body) return res.status(502).json({ error: "The AI provider did not return a readable response stream." });
+    if (!response.body) {
+      recordAdminDiagnostic("chat_stream_unavailable", "AI provider response body was missing", response.status, requestModel);
+      return res.status(502).json({ error: "KingA/S couldn't start that reply. Please try again." });
+    }
     streaming = true;
     res.status(200);
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
