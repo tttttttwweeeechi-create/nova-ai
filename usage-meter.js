@@ -1,4 +1,4 @@
-const finiteNonNegative = value => Number.isFinite(Number(value)) && Number(value) >= 0;
+const finiteNonNegative = value => value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
 
 export function estimateTokenCount(text) {
   const value = String(text || "");
