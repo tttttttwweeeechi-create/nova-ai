@@ -721,6 +721,48 @@ function requireAdmin(req, res, next) {
 app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
+app.get("/api/brain/status", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const status = {
+    version: 2,
+    status: "ready",
+    capabilities: {
+      accountScopedLongTermMemory: Boolean(learningPool),
+      persistentResearchIndex: Boolean(learningPool),
+      webResearchProviders: getAvailableSearchProviders(),
+      safeCalculator: true,
+      imageInput: true,
+      automaticModelTraining: false
+    },
+    storage: {
+      databaseConnected: false,
+      accountMemoryEntries: null,
+      indexedKnowledgeItems: null
+    },
+    research: {
+      lastRefresh: knowledgeBrowser.lastRefresh,
+      refreshing: Boolean(knowledgeBrowser.refreshing),
+      hasRecentRefreshError: Boolean(knowledgeBrowser.lastError)
+    }
+  };
+  if (learningPool) {
+    try {
+      await ensureLearningSchema();
+      const memoryCount = req.user?.role === "guest" ? { rows: [{ count: "0" }] } :
+        await learningPool.query("SELECT COUNT(*)::text AS count FROM learning_brain_entries WHERE user_email=$1", [String(req.user.email).toLowerCase()]);
+      const knowledgeCount = await learningPool.query("SELECT COUNT(*)::text AS count FROM brain_knowledge_items");
+      status.storage.databaseConnected = true;
+      status.storage.accountMemoryEntries = Number(memoryCount.rows[0]?.count || 0);
+      status.storage.indexedKnowledgeItems = Number(knowledgeCount.rows[0]?.count || 0);
+    } catch (error) {
+      status.status = "degraded";
+      recordAdminDiagnostic("brain_status_check", error);
+    }
+  } else {
+    status.status = "degraded";
+  }
+  res.json(status);
+});
 
 app.get("/api/config", (_req, res) => {
   res.set("Cache-Control", "no-store");
