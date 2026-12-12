@@ -797,6 +797,38 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
       recordAdminDiagnostic("web_test_openai", sources.length ? "OpenAI hosted web search returned " + sources.length + " source citations." : "OpenAI hosted web search returned no parsed citations.", sources.length ? 200 : 502, completion.model);
       return res.json({ ok: sources.length > 0, attempted: true, provider: "OpenAI hosted web_search", sources, answer: answer.slice(0, 1500), error: sources.length ? null : "No source citations were returned." });
     }
+    if (base.includes("api.groq.com") && ["openai/gpt-oss-120b", "openai/gpt-oss-20b"].includes(activeAiModel("openai/gpt-oss-120b"))) {
+      const model = activeAiModel("openai/gpt-oss-120b");
+      const completion = await fetchChatCompletion({
+        url: base + "/chat/completions",
+        headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(60000),
+        body: {
+          model,
+          messages: [{ role: "user", content: prompt + ". Search the web and include source citations in your answer." }],
+          max_completion_tokens: 1400,
+          reasoning_effort: "low",
+          temperature: 0.2,
+          stream: false,
+          tool_choice: "required",
+          tools: [{ type: "browser_search" }]
+        }
+      });
+      if (!completion.response.ok) {
+        const detail = await completion.response.text().catch(() => "Groq browser search test failed.");
+        recordAdminDiagnostic("web_test_groq_error", detail.slice(0, 400), completion.response.status, completion.model);
+        return res.status(502).json({ ok: false, error: "Groq browser search returned HTTP " + completion.response.status });
+      }
+      const data = await completion.response.json().catch(() => ({}));
+      const answer = String(data.choices?.[0]?.message?.content || "").trim();
+      const sources = [...answer.matchAll(/https?:\\/\\/[^\\s)\\]}>]+/g)]
+        .map(match => ({ title: match[0], url: match[0] }));
+      recordAdminDiagnostic("web_test_groq", answer ? "Groq native browser search returned a completed answer." : "Groq browser search returned no answer.", answer ? 200 : 502, completion.model);
+      return res.json({
+        ok: Boolean(answer), attempted: true, provider: "Groq native browser_search",
+        sources, answer: answer.slice(0, 1500), error: answer ? null : "No answer was returned."
+      });
+    }
     const result = await researchForMessage([{ role: "user", content: prompt }]);
     const sources = Array.isArray(result.sources) ? result.sources : [];
     if (Array.isArray(result.diag) && result.diag.length) {
@@ -1039,11 +1071,24 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     }
 
     while (history.length && history[0].role !== "user") history.shift();
+    const groqNativeSearchEligible = !openAIProvider && base.includes("api.groq.com") && !hasImages &&
+      ["openai/gpt-oss-120b", "openai/gpt-oss-20b"].includes(activeAiModel("openai/gpt-oss-120b"));
     let webContext = "";
     let wantsWebSearch = false;
     if (openAIProvider) {
       // OpenAI Responses handles live web search natively; do not block it on
       // third-party HTML/RSS scrapers that may be rate-limited or unavailable.
+      wantsWebSearch = detectResearchIntent(latestUserText);
+      if (wantsWebSearch) {
+        const cachedResults = searchKnowledgeBrowser(latestUserText, 5);
+        if (cachedResults.length) {
+          webContext = "[ADDITIONAL RECENT ITEMS FROM KINGA/S KNOWLEDGE BROWSER — dated supporting evidence; cite exact URLs]\n" +
+            cachedResults.map((item,index) => (index+1) + ". " + item.title + "\nSource: " + item.source + "\nPublished: " + (item.published || "publication date unavailable") + "\nFetched: " + item.fetchedAt + "\nURL: " + item.url + "\nSummary: " + item.snippet).join("\n\n");
+        }
+      }
+    } else if (groqNativeSearchEligible) {
+      // GPT-OSS on Groq can browse natively. Avoid making chat depend on
+      // third-party RSS/HTML scrapers for current-information requests.
       wantsWebSearch = detectResearchIntent(latestUserText);
       if (wantsWebSearch) {
         const cachedResults = searchKnowledgeBrowser(latestUserText, 5);
@@ -1095,6 +1140,12 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       temperature: 0.55,
       stream: true
     };
+    if (groqNativeSearchEligible && wantsWebSearch) {
+      requestBody.tools = [{ type: "browser_search" }];
+      requestBody.tool_choice = "required";
+      requestBody.stream = false; // Groq's documented built-in browser-search request format.
+      requestBody.reasoning_effort = activeAiReasoningEffort("low");
+    }
     const requestSignal = AbortSignal.any([requestController.signal, AbortSignal.timeout(120000)]);
     const requestHeaders = { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" };
     const completion = openAIProvider
@@ -1105,7 +1156,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       : await fetchChatCompletion({
           url: base + "/chat/completions", headers: requestHeaders, signal: requestSignal,
           body: requestBody,
-          fallbackModel: process.env.AI_FALLBACK_MODEL || (!hasImages && base.includes("api.groq.com") ? "llama-3.3-70b-versatile" : "")
+          fallbackModel: groqNativeSearchEligible && wantsWebSearch ? "" :
+            (process.env.AI_FALLBACK_MODEL || (!hasImages && base.includes("api.groq.com") ? "llama-3.3-70b-versatile" : ""))
         });
     const response = completion.response;
     const activeModel = completion.model;
@@ -1121,6 +1173,29 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         ? "KingA/S is busy right now. Please try again in a little while."
         : "KingA/S couldn't complete that request just now. Please try again.";
       return res.status(response.status === 429 ? 503 : 502).json({ error: userMessage });
+    }
+    if (groqNativeSearchEligible && wantsWebSearch) {
+      const payload = await response.json().catch(() => ({}));
+      const answer = String(payload.choices?.[0]?.message?.content || "").trim();
+      if (!answer) {
+        recordAdminDiagnostic("groq_browser_search_empty", "Groq browser search returned an empty answer.", 502, activeModel);
+        return res.status(502).json({ error: "KingA/S couldn't complete that web search. Please try again." });
+      }
+      recordAdminDiagnostic("groq_browser_search", "Groq native browser search returned a completed answer.", 200, activeModel);
+      streaming = true;
+      res.status(200);
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+      // Adapt Groq's completed browser-search response to the app's existing
+      // streaming protocol, in small pieces so the current chat UI stays intact.
+      for (let offset = 0; offset < answer.length; offset += 1200) {
+        res.write("data: " + JSON.stringify({ delta: answer.slice(offset, offset + 1200) }) + "\\n\\n");
+      }
+      res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\\n\\n");
+      res.end();
+      return;
     }
     if (!response.body) {
       recordAdminDiagnostic("chat_stream_unavailable", "AI provider response body was missing", response.status, activeModel);
