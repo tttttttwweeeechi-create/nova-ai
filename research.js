@@ -291,7 +291,7 @@ export async function researchForMessage(messages, signal) {
         const type = String(response.headers["content-type"] || "").toLowerCase();
         if (!type.includes("text/html") && !type.includes("text/plain") && !type.includes("application/xhtml+xml"))
           throw new Error("Not a readable HTML or text page.");
-        const title = response.body.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1];
+        const title = response.body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
         const text = type.includes("text/plain") ? response.body.slice(0,10000) : pageText(response.body);
         if (!text) throw new Error("No readable text was found.");
         return { title: decode(title) || item.title, url: item.url, text };
