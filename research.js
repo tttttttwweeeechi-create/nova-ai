@@ -191,7 +191,7 @@ async function search(query, signal) {
     try {
       const url = new URL(String(item.url || ""));
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return [];
-      return [{ title: decode(item.title).slice(0, 240) || url.hostname, url: url.href, snippet: decode(item.snippet).slice(0, 1200) }];
+      return [{ title: decode(item.title).slice(0, 240) || url.hostname, url: url.href, snippet: decode(item.snippet).slice(0, 1200), published: item.published ? String(item.published).slice(0, 80) : null }];
     } catch { return []; }
   }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 10);
 
@@ -251,6 +251,17 @@ async function search(query, signal) {
   }
 
   const fallbackProviders = [
+    { name: "Google News RSS", url: "https://news.google.com/rss/search?q=" + encodeURIComponent(q + " when:7d") + "&hl=en-US&gl=US&ceid=US:en", parse(xml) {
+      const results = [], items = xml.match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
+      for (const item of items) {
+        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\\[CDATA\\[/, "").replace(/\\]\\]>$/, ""));
+        const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://news.google.com") : null;
+        const published = read("pubDate");
+        const description = read("description");
+        if (url && title) results.push({ title, url, snippet: description, published });
+        if (results.length >= 10) break;
+      } return results;
+    }},
     { name: "Bing RSS", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(q), parse(xml) {
       const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
@@ -364,21 +375,26 @@ export async function researchForMessage(messages, signal) {
         const title = response.body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
         const text = type.includes("text/plain") ? response.body.slice(0,10000) : pageText(response.body);
         if (!text) throw new Error("No readable text was found.");
-        return { title: decode(title) || item.title, url: item.url, text, published: extractPublishedDate(response.body), pageRead: true, provider: item.provider || "" };
+        return { title: decode(title) || item.title, url: item.url, text, published: extractPublishedDate(response.body) || item.published || null, pageRead: true, provider: item.provider || "" };
       } catch (error) {
         failures.push(String(error.message || error).slice(0,140));
         // Search snippets remain usable as limited evidence when a publisher blocks
         // automated page access. Never describe these as full-page verification.
         const snippet = String(item.snippet || "").trim().slice(0,1200);
         if (!snippet) return null;
-        return { title: item.title, url: item.url, text: snippet, published: null, pageRead: false, provider: item.provider || "" };
+        return { title: item.title, url: item.url, text: snippet, published: item.published || null, pageRead: false, provider: item.provider || "" };
       }
     }));
     const sources = pageResults.filter(Boolean).filter(item => {
       try {
         const parsed = new URL(item.url);
-        const isHomepage = parsed.pathname === "/" || parsed.pathname === "";
-        return !isHomepage;
+        const path = parsed.pathname.replace(/\\/+$/, "");
+        const host = parsed.hostname.toLowerCase().replace(/^www\\./, "");
+        const isHomepage = !path || path === "/";
+        const isKnownListingPage = host === "newsbreak.com" || host.endsWith(".newsbreak.com");
+        const hasArticleLikePath = path.split("/").filter(Boolean).length >= 2 ||
+          /\\.(html?|amp|php)$/i.test(path);
+        return !isHomepage && !isKnownListingPage && (hasArticleLikePath || !path.includes("-"));
       } catch { return false; }
     });
     const context = sources.map((s,i) => (i+1)+". "+s.title+"\nURL: "+s.url+"\nPublished: "+(s.published || "publication date unavailable")+
