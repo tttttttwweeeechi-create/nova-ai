@@ -1064,7 +1064,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       ? item.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 1200), 0)
       : String(item.content || "").length;
     let historyChars = history.reduce((sum, item) => sum + historyTextSize(item), 0);
-    while (history.length > 1 && historyChars > 24000) {
+    while (history.length > 1 && historyChars > 14000) {
       historyChars -= historyTextSize(history.shift());
     }
 
@@ -1133,7 +1133,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const requestBody = {
       model: requestModel,
       messages: providerMessages,
-      max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 4096,
+      max_completion_tokens: Number(process.env.AI_MAX_COMPLETION_TOKENS) || 2048,
       reasoning_effort: activeAiReasoningEffort(mode === "research" || wantsWebSearch || brainIntent.complex ? "high" : "medium"),
       temperature: 0.55,
       stream: true
@@ -1154,8 +1154,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       : await fetchChatCompletion({
           url: base + "/chat/completions", headers: requestHeaders, signal: requestSignal,
           body: requestBody,
-          fallbackModel: groqNativeSearchEligible && wantsWebSearch ? "" :
-            String(process.env.AI_FALLBACK_MODEL || "").trim()
+          fallbackModel: String(process.env.AI_FALLBACK_MODEL ||
+            (base.includes("api.groq.com") && !hasImages && requestModel !== "openai/gpt-oss-20b" ? "openai/gpt-oss-20b" : "")).trim()
         });
     const response = completion.response;
     const activeModel = completion.model;
