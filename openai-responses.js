@@ -93,7 +93,16 @@ export async function fetchOpenAIResponses({
         buffer += decoder.decode();
         if (buffer.trim()) emit(buffer);
         if (citations.size) {
-          const sourceText = "\n\nSources:\n" + [...citations.values()]
+          const sources = [...citations.values()].map(source => ({
+            title: source.title,
+            url: source.url,
+            snippet: "",
+            source: (() => { try { return new URL(source.url).hostname; } catch { return "Unknown source"; } })(),
+            published: null,
+            fetchedAt: new Date().toISOString()
+          }));
+          controller.enqueue(encoder.encode("data: " + JSON.stringify({ kingas_sources: sources }) + "\n\n"));
+          const sourceText = "\n\nSources:\n" + sources
             .map((source, index) => (index + 1) + ". " + source.title + " — " + source.url)
             .join("\n");
           controller.enqueue(encoder.encode(chatDelta(sourceText)));
