@@ -1,5 +1,6 @@
-// Resilient OpenAI-compatible chat completion request helper.
-// Retries a short, explicitly temporary 429 once, then optionally tries a configured fallback model.
+// Resilient OpenAI-compatible chat completion helper.
+// Tries a short primary retry, a same-provider model fallback, then an optional
+// independent provider. Long quota cooldowns are not retried inside a web request.
 export function retryDelayMs(response) {
   const raw = response?.headers?.get?.("retry-after");
   if (!raw) return 500;
@@ -26,38 +27,77 @@ function wait(ms, signal) {
   });
 }
 
+async function send(url, headers, body, signal, fetchImpl) {
+  return fetchImpl(url, { method: "POST", headers, signal, body: JSON.stringify(body) });
+}
+
+function backupRequestBody(originalBody, model) {
+  const body = { ...originalBody, model, stream: true };
+  delete body.reasoning_effort;
+  delete body.tools;
+  delete body.tool_choice;
+  delete body.citation_options;
+  // Gemini's OpenAI-compatible endpoint uses max_tokens.
+  if (body.max_completion_tokens !== undefined) {
+    body.max_tokens = body.max_completion_tokens;
+    delete body.max_completion_tokens;
+  }
+  return body;
+}
+
 export async function fetchChatCompletion({
-  url, headers, body, signal, fallbackModel = "", fetchImpl = fetch
+  url, headers, body, signal, fallbackModel = "", backupProvider = null, fetchImpl = fetch
 }) {
   const originalBody = typeof body === "string" ? JSON.parse(body) : { ...body };
   const primaryModel = originalBody.model;
-  let response = await fetchImpl(url, {
-    method: "POST", headers, signal, body: JSON.stringify(originalBody)
-  });
+  let response = await send(url, headers, originalBody, signal, fetchImpl);
 
   if (response.status !== 429) {
-    return { response, model: primaryModel, usedFallback: false };
+    return { response, model: primaryModel, usedFallback: false, usedBackupProvider: false };
   }
   await response.body?.cancel?.().catch?.(() => {});
 
-  // A short retry helps with transient per-minute limits without holding a
-  // web request open for long provider cooldown windows.
   const retryDelay = retryDelayMs(response);
   if (retryDelay !== null) {
     await wait(retryDelay, signal);
-    response = await fetchImpl(url, {
-      method: "POST", headers, signal, body: JSON.stringify(originalBody)
-    });
+    response = await send(url, headers, originalBody, signal, fetchImpl);
   }
-  if (response.status !== 429 || !fallbackModel || fallbackModel === primaryModel) {
-    return { response, model: primaryModel, usedFallback: false };
+  if (response.status !== 429) {
+    return { response, model: primaryModel, usedFallback: false, usedBackupProvider: false };
   }
   await response.body?.cancel?.().catch?.(() => {});
 
-  const fallbackBody = { ...originalBody, model: fallbackModel };
-  delete fallbackBody.reasoning_effort;
-  response = await fetchImpl(url, {
-    method: "POST", headers, signal, body: JSON.stringify(fallbackBody)
-  });
-  return { response, model: fallbackModel, usedFallback: true };
+  if (fallbackModel && fallbackModel !== primaryModel) {
+    const fallbackBody = { ...originalBody, model: fallbackModel };
+    delete fallbackBody.reasoning_effort;
+    response = await send(url, headers, fallbackBody, signal, fetchImpl);
+    if (response.status !== 429) {
+      return { response, model: fallbackModel, usedFallback: true, usedBackupProvider: false };
+    }
+    await response.body?.cancel?.().catch?.(() => {});
+  }
+
+  const backupUrl = String(backupProvider?.url || "").replace(/\\/$/, "");
+  const backupKey = String(backupProvider?.apiKey || "").trim();
+  const backupModel = String(backupProvider?.model || "").trim();
+  if (backupUrl && backupKey && backupModel) {
+    const backupHeaders = {
+      "Authorization": "Bearer " + backupKey,
+      "Content-Type": "application/json"
+    };
+    const backupBody = backupRequestBody(originalBody, backupModel);
+    const backupResponse = await send(backupUrl + "/chat/completions", backupHeaders, backupBody, signal, fetchImpl);
+    return {
+      response: backupResponse,
+      model: backupModel,
+      usedFallback: Boolean(fallbackModel && fallbackModel !== primaryModel),
+      usedBackupProvider: true
+    };
+  }
+  return {
+    response,
+    model: fallbackModel && fallbackModel !== primaryModel ? fallbackModel : primaryModel,
+    usedFallback: Boolean(fallbackModel && fallbackModel !== primaryModel),
+    usedBackupProvider: false
+  };
 }
