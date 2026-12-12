@@ -252,7 +252,7 @@ async function search(query, signal) {
 
   const fallbackProviders = [
     { name: "Google News RSS", url: "https://news.google.com/rss/search?q=" + encodeURIComponent(q + " when:7d") + "&hl=en-US&gl=US&ceid=US:en", parse(xml) {
-      const results = [], items = xml.match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
+      const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
       for (const item of items) {
         const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://news.google.com") : null;
