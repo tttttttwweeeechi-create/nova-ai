@@ -99,3 +99,23 @@ test("caps provider retry-after delays", () => {
   assert.equal(retryDelayMs(mockResponse(429, "30")), null);
   assert.equal(retryDelayMs(mockResponse(429, "0")), 0);
 });
+
+test("retries a transient backup-provider 503 once", async () => {
+  let backupCalls = 0;
+  const result = await fetchChatCompletion({
+    url: "https://groq.example/v1",
+    body: { model: "primary", messages: [] },
+    fallbackModel: "fallback",
+    backupProvider: { url: "https://backup.example/v1", apiKey: "backup-key", model: "backup-model" },
+    fetchImpl: async url => {
+      if (url.includes("backup.example")) {
+        backupCalls++;
+        return backupCalls === 1 ? mockResponse(503) : mockResponse(200);
+      }
+      return mockResponse(429, "30");
+    }
+  });
+  assert.equal(backupCalls, 2);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.usedBackupProvider, true);
+});
