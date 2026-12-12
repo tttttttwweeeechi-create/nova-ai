@@ -432,7 +432,7 @@ function setWorkspace(name){
 }
 let chats=[],id=null,memory="",fileText="";let pendingImages=[];let personality=localStorage.getItem("kingas_personality")||"friendly";let responseStyle=localStorage.getItem("kingas_response_style")||"concise";try{const saved=localStorage.getItem("nova_chats");const parsed=saved?JSON.parse(saved):[];chats=Array.isArray(parsed)?parsed.filter(c=>c&&typeof c==="object"&&Array.isArray(c.messages)):[];id=chats[0]?.id||null;memory=localStorage.getItem("nova_memory")||"";}catch(error){console.warn("KingA/S local data could not be read; starting with an empty chat list.",error);chats=[];id=null;memory="";}
 fetch("/api/status").then(r=>r.json()).then(s=>{$("#status").textContent=s.aiConnected?"Ready":"Temporarily unavailable";}).catch(()=>{$("#status").textContent="Connecting…"});
-const save=()=>localStorage.setItem("nova_chats",JSON.stringify(chats)),current=()=>chats.find(c=>c.id===id);
+const save=()=>{try{localStorage.setItem("nova_chats",JSON.stringify(chats));return true}catch(error){console.warn("KingA/S could not save local chat history:",error);return false}},current=()=>chats.find(c=>c.id===id);
 let brainEntries=[];try{const stored=JSON.parse(localStorage.getItem("kingas_learning_brain_v1")||"[]");brainEntries=Array.isArray(stored)?stored.filter(x=>x&&typeof x.lesson==="string").slice(-120):[]}catch{brainEntries=[]}
 let brainCloudReady=false, brainCloudSyncing=false;
 function queueBrainCloudSave(){
@@ -511,45 +511,89 @@ async function sendMessage(t){t=t.trim();const images=[...pendingImages];if(!t&&
 $("#personality").value=personality;$("#responseStyle").value=responseStyle;$("#personality").onchange=e=>{personality=e.target.value;localStorage.setItem("kingas_personality",personality)};$("#responseStyle").onchange=e=>{responseStyle=e.target.value;localStorage.setItem("kingas_response_style",responseStyle)};$("#form").onsubmit=e=>{e.preventDefault();let t=$("#input").value;if(fileText)t+=(t?"\n\n":"")+"Please read the attached file and help me with it.";sendMessage(t)};$("#input").oninput=e=>{e.target.style.height="42px";e.target.style.height=Math.min(e.target.scrollHeight,130)+"px"};$("#input").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#form").requestSubmit()}};$("#new").onclick=fresh;document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{if(b.dataset.mode)$("#mode").value=b.dataset.mode;sendMessage(b.dataset.prompt)});async function addPhotoFiles(files){for(const file of [...files].slice(0,3-pendingImages.length)){if(!file.type.startsWith("image/"))continue;if(file.size>12*1024*1024){alert("Each photo must be under 12 MB.");continue}try{const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.78));if(!blob)throw Error("Photo conversion failed");const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob)});pendingImages.push(dataUrl)}catch(error){alert("Could not load "+file.name+": "+error.message)}}$("#filechip").textContent=[pendingImages.length?pendingImages.length+" photo(s) ready":"",fileText?"Document attached":""].filter(Boolean).join(" · ");}$("#attachMenuButton").onclick=()=>{$("#attachMenu").hidden=!$("#attachMenu").hidden};document.addEventListener("click",e=>{if(!e.target.closest("#attachMenu")&&!e.target.closest("#attachMenuButton"))$("#attachMenu").hidden=true});$("#attach").onclick=()=>{$("#attachMenu").hidden=true;$("#photos").click()};$("#camera").onclick=()=>{$("#attachMenu").hidden=true;$("#cameraInput").click()};$("#photos").onchange=async e=>{await addPhotoFiles(e.target.files);e.target.value=""};$("#cameraInput").onchange=async e=>{await addPhotoFiles(e.target.files);e.target.value=""};$("#documentAttach").onclick=()=>{$("#attachMenu").hidden=true;$("#file").click()};$("#file").onchange=async e=>{let f=e.target.files[0];if(!f)return;if(f.size>500000){alert("Text files must be under 500 KB.");return}fileText=await f.text();$("#filechip").textContent=[pendingImages.length?pendingImages.length+" photo(s) ready":"", "Document attached: "+f.name].filter(Boolean).join(" · ");e.target.value=""};$("#brainOpen").onclick=()=>{renderBrain();setWorkspace("brain");closeDrawer()};$("#brainSave").onclick=()=>{const title=$("#brainTitle").value.trim(),lesson=$("#brainLesson").value.trim();if(!lesson){$("#brainStatus").textContent="Write a lesson first.";return}const ok=addBrainEntry($("#mode").value||"general",title||"My lesson",lesson,"lesson");$("#brainTitle").value="";$("#brainLesson").value="";$("#brainStatus").textContent=ok?"Saved. KingA/S can reuse this in relevant chats.":"Storage is full; export or delete older notes.";renderBrain()};$("#brainExport").onclick=()=>{const blob=new Blob([JSON.stringify({app:"KingA/S",version:1,exportedAt:new Date().toISOString(),entries:brainEntries},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kingas-learning-brain.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};$("#brainImport").onclick=()=>$("#brainImportFile").click();$("#brainImportFile").onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{if(file.size>1000000)throw Error("The file is too large (maximum 1 MB).");const parsed=JSON.parse(await file.text()),incoming=Array.isArray(parsed)?parsed:parsed.entries;if(!Array.isArray(incoming))throw Error("This is not a KingA/S learning export.");const clean=incoming.filter(x=>x&&typeof x.lesson==="string"&&x.lesson.trim()).slice(-120).map(x=>({id:String(x.id||crypto.randomUUID?.()||Date.now()).slice(0,80),domain:String(x.domain||"general").slice(0,30),title:String(x.title||"Imported lesson").slice(0,100),lesson:String(x.lesson).slice(0,2000),kind:String(x.kind||"lesson").slice(0,30),createdAt:Number.isNaN(Date.parse(x.createdAt))?new Date().toISOString():new Date(x.createdAt).toISOString()}));const merged=[...brainEntries];for(const item of clean){if(!merged.some(old=>old.id===item.id))merged.push(item)}if(!saveBrain(merged.slice(-120)))throw Error("Not enough browser storage to import these notes.");$("#brainStatus").textContent="Imported "+clean.length+" learning notes.";renderBrain()}catch(error){$("#brainStatus").textContent="Import failed: "+error.message}finally{event.target.value=""}};$("#brainClear").onclick=()=>{if(confirm("Delete all learning notes and experiences from this device?")){if(saveBrain([])){renderBrain();$("#brainStatus").textContent="All local learning notes were deleted."}else $("#brainStatus").textContent="Could not clear learning storage."}};$("#memory").onclick=()=>{let v=prompt("Personal context KingA/S should remember on this device:",memory);if(v!==null){memory=v;localStorage.setItem("nova_memory",memory)}};$("#clear").onclick=()=>{if(confirm("Delete all chats on this device?")){chats=[];id=null;save();render()}};$("#export").onclick=()=>{let c=current();if(!c)return alert("Open a chat first.");let blob=new Blob([c.messages.map(m=>(m.role==="user"?"YOU":"KingA/S")+":\n"+m.content).join("\n\n")],{type:"text/plain"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="kingas-chat.txt";a.click();URL.revokeObjectURL(a.href)};
 // Google account sign-in: identity only; no Gmail inbox permissions are requested.
 let authStarted=false;
-async function continueAsGuest(){const button=$("#guestButton");button.disabled=true;button.textContent="Starting guest session…";try{const r=await fetch("/api/auth/guest",{method:"POST",credentials:"same-origin",signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok)throw Error(d.error||"Could not start guest session.");showAccount(d.user)}catch(e){$("#loginStatus").textContent=e.name==="TimeoutError"?"The server is taking too long. Tap Continue as guest to retry.":(e.message||"Could not start guest session.");button.disabled=false;button.textContent="Continue as guest"}}
-$("#guestButton").onclick=continueAsGuest;
 let googleSignInConfigured=false;
+let googleClientId="";
 function setupGoogleSignIn(clientId){
  if(googleSignInConfigured||!clientId||!window.google?.accounts?.id)return googleSignInConfigured;
- google.accounts.id.initialize({client_id:clientId,callback:async response=>{
-  try{const r=await fetch("/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})});const d=await r.json();if(!r.ok)throw Error(d.error||"Sign-in failed");showAccount(d.user)}
-  catch(e){$("#loginStatus").textContent=e.message}
- }});
- const options={theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"};
- google.accounts.id.renderButton($("#googleButton"),options);
- google.accounts.id.renderButton($("#loginGoogleButton"),{...options,size:"large"});
- googleSignInConfigured=true;
- return true;
+ try{
+  google.accounts.id.initialize({client_id:clientId,callback:async response=>{
+   try{
+    const r=await fetch("/api/auth/google",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(d.error||"Google sign-in failed (HTTP "+r.status+").");
+    if(!d.user)throw Error("Google sign-in returned no account. Please try again.");
+    showAccount(d.user);
+   }catch(e){$("#loginStatus").textContent=e.message||"Google sign-in failed. Please try again."}
+  }});
+  const options={theme:"filled_black",size:"medium",shape:"pill",text:"signin_with"};
+  $("#googleButton").replaceChildren();
+  $("#loginGoogleButton").replaceChildren();
+  google.accounts.id.renderButton($("#googleButton"),options);
+  google.accounts.id.renderButton($("#loginGoogleButton"),{...options,size:"large"});
+  googleSignInConfigured=true;
+  return true;
+ }catch(error){
+  $("#loginStatus").textContent="Google sign-in could not initialize. Guest access is still available.";
+  console.warn("KingA/S Google sign-in setup failed:",error);
+  return false;
+ }
 }
+window.addEventListener("kingas-google-ready",()=>{
+ if(googleClientId)setupGoogleSignIn(googleClientId);
+});
+async function loadGoogleConfig(){
+ try{
+  const response=await fetch("/api/config",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(20000)});
+  const config=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(config.error||"Google configuration request failed (HTTP "+response.status+").");
+  googleClientId=String(config.googleClientId||"").trim();
+  if(!googleClientId){
+   $("#loginStatus").textContent="Google sign-in is not configured on the server. You can still use guest access.";
+   return;
+  }
+  if(!setupGoogleSignIn(googleClientId))$("#loginStatus").textContent="Loading Google sign-in…";
+ }catch(error){
+  $("#loginStatus").textContent="Google sign-in could not load. Guest access is still available.";
+  console.warn("KingA/S Google configuration failed:",error);
+ }
+}
+async function continueAsGuest(){
+ const button=$("#guestButton");
+ button.disabled=true;button.textContent="Starting guest session…";
+ try{
+  const response=await fetch("/api/auth/guest",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||"Guest session failed (HTTP "+response.status+").");
+  if(!data.user||data.user.role!=="guest")throw Error("The server did not return a valid guest session.");
+  showAccount(data.user);
+ }catch(error){
+  $("#loginStatus").textContent=error.name==="TimeoutError"?"KingA/S is taking longer to wake up. Please tap Continue as guest to retry.":(error.message||"Could not start guest session. Please retry.");
+  button.disabled=false;button.textContent="Continue as guest";
+  console.warn("KingA/S guest session failed:",error);
+ }
+}
+$("#guestButton").onclick=continueAsGuest;
 async function initAuth(){
  if(authStarted)return;authStarted=true;
  const status=$("#loginStatus");
- // A guest chat must not wait for Google's third-party script or config endpoint.
+ // Load Google configuration in parallel so guest startup cannot delay it.
+ const googleTask=loadGoogleConfig();
  let me=null;
  try{
-  const meResponse=await fetch("/api/me",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(5000)});
-  if(meResponse.ok)me=await meResponse.json();
- }catch(error){status.textContent="Connecting to KingA/S…";}
+  const response=await fetch("/api/me",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(90000)});
+  if(!response.ok)throw Error("Session check failed (HTTP "+response.status+").");
+  me=await response.json();
+ }catch(error){
+  status.textContent="Connecting to KingA/S…";
+  console.warn("KingA/S session check failed:",error);
+ }
  if(me?.signedIn&&me.user){
   showAccount(me.user);
  }else{
   status.textContent="Opening your guest chat…";
   await continueAsGuest();
  }
- // Google identity is optional; initialize it separately in the background.
- try{
-  const cfgResponse=await fetch("/api/config",{cache:"no-store",signal:AbortSignal.timeout(3500)});
-  const cfg=cfgResponse.ok?await cfgResponse.json():{};
-  const setup=()=>setupGoogleSignIn(cfg.googleClientId);
-  if(!setup())window.addEventListener("kingas-google-ready",setup,{once:true});
- }catch(error){
-  // Guest access stays available if Google or its configuration is unavailable.
- }
+ await googleTask;
 }
 function showAccount(user){
   $("#loginGate").hidden=true;$("#accountLabel").textContent=user.role==="guest"?"Guest session":user.creator?"Abraham Chimdi · CREATOR":user.email+(user.role==="admin"?" · ADMIN":"");
