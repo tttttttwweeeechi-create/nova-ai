@@ -179,16 +179,38 @@ app.post("/api/media/generate", async (req, res) => {
       body: JSON.stringify({ prompt }),
       signal: AbortSignal.timeout(120000)
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.success === false) {
-      const detail = data.errors?.[0]?.message || data.error || "Cloudflare could not generate the image.";
+    const contentType = response.headers.get("content-type") || "";
+    const body = Buffer.from(await response.arrayBuffer());
+    if (!response.ok) {
+      let detail = "Cloudflare could not generate the image (HTTP " + response.status + ").";
+      try {
+        const errorData = JSON.parse(body.toString("utf8"));
+        detail = errorData.errors?.[0]?.message || errorData.error || detail;
+      } catch {}
       return res.status(response.status >= 500 ? 502 : response.status).json({ error: detail });
     }
-    const encoded = data.result?.image;
-    if (typeof encoded !== "string" || !encoded.length) {
-      return res.status(502).json({ error: "The image service returned no image. Please try another prompt." });
+
+    // Workers AI image models commonly return raw image bytes, not JSON.
+    // Keep JSON handling too, in case the provider returns a wrapped result.
+    if (contentType.includes("application/json")) {
+      let data = {};
+      try { data = JSON.parse(body.toString("utf8")); } catch {}
+      if (data.success === false) {
+        const detail = data.errors?.[0]?.message || data.error || "Cloudflare could not generate the image.";
+        return res.status(502).json({ error: detail });
+      }
+      const encoded = data.result?.image;
+      if (typeof encoded === "string" && encoded.length) {
+        return res.json({ kind: "image", url: "data:image/png;base64," + encoded, model: CLOUDFLARE_IMAGE_MODEL });
+      }
+      return res.status(502).json({ error: "Cloudflare returned JSON without an image. Please try again." });
     }
-    return res.json({ kind: "image", url: "data:image/jpeg;base64," + encoded, model: CLOUDFLARE_IMAGE_MODEL });
+
+    if (!body.length || !contentType.startsWith("image/")) {
+      return res.status(502).json({ error: "Cloudflare did not return image data. Please try again." });
+    }
+    const mime = contentType.split(";")[0].trim() || "image/png";
+    return res.json({ kind: "image", url: "data:" + mime + ";base64," + body.toString("base64"), model: CLOUDFLARE_IMAGE_MODEL });
   } catch (error) {
     const message = error?.name === "TimeoutError"
       ? "Image generation took too long. Please try again."
