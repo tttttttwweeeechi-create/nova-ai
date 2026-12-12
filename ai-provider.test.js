@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fetchChatCompletion, retryDelayMs } from "./ai-provider.js";
+
+function mockResponse(status, retryAfter = null) {
+  return {
+    status,
+    headers: { get: name => name.toLowerCase() === "retry-after" ? retryAfter : null }
+  };
+}
+
+test("returns a successful primary response without retrying", async () => {
+  let calls = 0;
+  const result = await fetchChatCompletion({
+    url: "https://example.test/chat/completions",
+    body: { model: "primary", messages: [] },
+    fetchImpl: async () => { calls++; return mockResponse(200); }
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.model, "primary");
+  assert.equal(result.usedFallback, false);
+  assert.equal(result.response.status, 200);
+});
+
+test("retries one temporary 429 and succeeds on the primary model", async () => {
+  let calls = 0;
+  const result = await fetchChatCompletion({
+    url: "https://example.test/chat/completions",
+    body: { model: "primary", messages: [] },
+    fetchImpl: async () => ++calls === 1 ? mockResponse(429, "0") : mockResponse(200)
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.model, "primary");
+});
+
+test("uses fallback model after primary remains rate limited", async () => {
+  const models = [];
+  const result = await fetchChatCompletion({
+    url: "https://example.test/chat/completions",
+    body: { model: "primary", messages: [] },
+    fallbackModel: "fallback",
+    fetchImpl: async (_url, options) => {
+      models.push(JSON.parse(options.body).model);
+      return models.length < 3 ? mockResponse(429, "0") : mockResponse(200);
+    }
+  });
+  assert.deepEqual(models, ["primary", "primary", "fallback"]);
+  assert.equal(result.model, "fallback");
+  assert.equal(result.usedFallback, true);
+  assert.equal(result.response.status, 200);
+});
+
+test("does not make another request if the caller aborts during cooldown", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(fetchChatCompletion({
+    url: "https://example.test/chat/completions",
+    body: { model: "primary", messages: [] },
+    signal: controller.signal,
+    fetchImpl: async () => {
+      calls++;
+      controller.abort(new Error("cancelled"));
+      return mockResponse(429, "1");
+    }
+  }));
+  assert.equal(calls, 1);
+});
+
+test("caps provider retry-after delays", () => {
+  assert.equal(retryDelayMs(mockResponse(429, "30")), 1200);
+  assert.equal(retryDelayMs(mockResponse(429, "0")), 0);
+});
