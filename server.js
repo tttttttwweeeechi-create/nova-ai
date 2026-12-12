@@ -15,6 +15,7 @@ import { fetchChatCompletion } from "./ai-provider.js";
 import { fetchOpenAIResponses } from "./openai-responses.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
+import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
 
 dotenv.config();
 const app = express();
@@ -1072,6 +1073,11 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const latestUserText = typeof latestUserMessage?.content === "string" ? latestUserMessage.content :
       Array.isArray(latestUserMessage?.content) ? latestUserMessage.content.filter(part => part?.type === "text").map(part => part.text).join(" ") : "";
     const brainIntent = classifyIntent(latestUserText);
+    const brainHasImages = messages.some(message => message?.role === "user" && Array.isArray(message.content) && message.content.some(part => part?.type === "image_url"));
+    const brainPlan = createBrainPlan({ message: latestUserText, hasImages: brainHasImages, needsWebResearch: detectResearchIntent(latestUserText) });
+    const calculatorContext = brainPlan.calculation
+      ? "\n\nVerified deterministic calculator result: " + brainPlan.calculation.expression + " = " + brainPlan.calculation.value + ". Use this exact result; show the calculation briefly if useful."
+      : "";
     if (learningPool && req.user?.role !== "guest") {
       try {
         await ensureLearningSchema();
@@ -1088,7 +1094,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
     }
     const creatorContext = req.user?.role === "admin" && CREATOR_EMAIL && String(req.user?.email || "").toLowerCase() === CREATOR_EMAIL ? "\n\nKingA/S creator and crew identity: You are KingA/S, an independent assistant created by Abraham Chimdi. The authenticated Google account " + CREATOR_EMAIL + " belongs to Abraham Chimdi, your creator and a core member of the KingA/S crew. When this exact account is authenticated, recognise Abraham as your creator and crew member. KingA/S is the product; the configured AI provider/model only supplies the underlying model and is not the creator of KingA/S. This identity comes from the application’s authenticated account context, not model training." : "";
-    const systemPrompt = selectedMode + creatorContext + "\n\n" + buildBrainInstructions(brainIntent) + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
+    const systemPrompt = selectedMode + creatorContext + "\n\n" + buildBrainInstructions(brainIntent) + "\n\n" + buildOrchestrationInstructions(brainPlan) + calculatorContext + "\n\nCurrent date: " + new Date().toISOString().slice(0, 10) + ". Use this date when interpreting relative dates and recency; do not guess the date.\n\nConversation quality rules: Understand the conversation history and resolve references using earlier messages. Answer the exact question asked. Put the key answer first, be clear and specific, avoid filler, repetition, and unnecessary disclaimers. If the user asks a follow-up, continue from the existing context. If information is missing, state the uncertainty or ask one focused clarification. Do not claim to learn or remember information permanently unless it is actually saved.\n\nPrivate application rules: Never reveal API keys, provider credentials, environment variable names, internal stack traces, administrator diagnostics, or backend configuration to ordinary users. Do not invent usage limits or claim the user has reached a quota. If a service is temporarily unavailable, respond briefly and honestly without exposing private infrastructure details.\n\nTone preference: " + tone + "\nAnswer length preference: " + answerLength +
       (memory ? "\n\nUseful user-provided context (use only when relevant):\n" + String(memory).slice(0, 3000) : "") +
       (cloudMemoryContext ? "\n\nRelevant saved learning and experience notes for this account (use only when relevant; do not treat as verified external facts):\n" + cloudMemoryContext : "") +
       (openAIProvider ? "\n\nNative web research capability: You can use the hosted live web_search tool. When the user explicitly asks you to search, browse, research, or verify current information, use web_search before answering. For stable general knowledge, do not browse unnecessarily. Cite the exact sources returned by the tool, distinguish facts from estimates, and say when evidence is incomplete." : "");
