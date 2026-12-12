@@ -235,15 +235,6 @@ async function search(query, signal) {
         if (results.length >= 5) break;
       } return results;
     }},
-    { name: "Yahoo RSS", url: "https://search.yahoo.com/rss?p=" + encodeURIComponent(q), parse(xml) {
-      const results = [], items = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
-      for (const item of items) {
-        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
-        const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://search.yahoo.com") : null;
-        if (url && title) results.push({ title, url, snippet: read("description") });
-        if (results.length >= 5) break;
-      } return results;
-    }},
     { name: "DuckDuckGo", url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), parse(html) {
       const results = [];
       for (const part of html.split("<a")) {
@@ -289,7 +280,7 @@ export function getAvailableSearchProviders() {
   if (String(process.env.TAVILY_API_KEY || "").trim()) names.push("Tavily");
   if (String(process.env.BRAVE_API_KEY || "").trim()) names.push("Brave Search");
   if (String(process.env.SERPER_API_KEY || "").trim()) names.push("Serper");
-  return [...names, "Bing RSS", "Yahoo RSS", "DuckDuckGo"];
+  return [...names, "Bing RSS", "DuckDuckGo"];
 }
 
 export async function researchForMessage(messages, signal) {
