@@ -866,7 +866,7 @@ app.post("/api/logout", (_req, res) => {
   res.setHeader("Set-Cookie", COOKIE_NAME + "=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
   res.json({ signedIn: false });
 });
-app.get("/api/admin/overview", requireAdmin, (_req, res) => {
+app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.json({
     role: "admin",
     adminEmail: req.user.email,
