@@ -161,7 +161,7 @@ function parseResults(html, provider) {
       const url = decode(block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1]);
       const snippet = decode(block.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1]);
       if (title && /^https?:\/\//i.test(url)) out.push({ title, url, snippet });
-      if (out.length === 5) break;
+      if (out.length === 10) break;
     }
   } else {
     const chunks = html.split("<a");
@@ -179,7 +179,7 @@ function parseResults(html, provider) {
           out.push({ title, url: target ? new URL(target).href : u.href, snippet: "" });
         } catch {}
       }
-      if (out.length === 5) break;
+      if (out.length === 10) break;
     }
   }
   return out;
@@ -202,7 +202,7 @@ async function search(query, signal) {
   if (tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tavilyKey },
-      body: JSON.stringify({ query: q, max_results: 5, search_depth: "basic", include_answer: false }),
+      body: JSON.stringify({ query: q, max_results: 10, search_depth: "advanced", include_answer: false }),
       redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -210,7 +210,7 @@ async function search(query, signal) {
     return normalize((data.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.content })));
   }});
   if (braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
-    const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(q) + "&count=5&safesearch=moderate", {
+    const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(q) + "&count=10&safesearch=moderate", {
       headers: { "Accept": "application/json", "X-Subscription-Token": braveKey },
       redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
     });
@@ -221,7 +221,7 @@ async function search(query, signal) {
   if (serperKey) apiProviders.push({ name: "Serper", run: async () => {
     const response = await fetch("https://google.serper.dev/search", {
       method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": serperKey },
-      body: JSON.stringify({ q, num: 5 }), redirect: "error",
+      body: JSON.stringify({ q, num: 10 }), redirect: "error",
       signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -248,7 +248,7 @@ async function search(query, signal) {
         const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://www.bing.com") : null;
         if (url && title) results.push({ title, url, snippet: read("description") });
-        if (results.length >= 5) break;
+        if (results.length >= 10) break;
       } return results;
     }},
     { name: "DuckDuckGo", url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), parse(html) {
@@ -260,7 +260,7 @@ async function search(query, signal) {
         const title = decode(part.slice(end + 1).split("</a>")[0]);
         const url = href ? unwrapSearchUrl(href.replace(/&amp;/g, "&"), "https://html.duckduckgo.com") : null;
         if (url && title) results.push({ title, url, snippet: "" });
-        if (results.length >= 5) break;
+        if (results.length >= 10) break;
       } return results;
     }}
   ];
@@ -316,7 +316,7 @@ export async function researchForMessage(messages, signal) {
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
       await search(searchQuery || message, signal);
-    const pageResults = await Promise.all(targets.slice(0, 3).map(async item => {
+    const pageResults = await Promise.all(targets.slice(0, 8).map(async item => {
       try {
         const response = await safeGet(item.url, signal);
         const type = String(response.headers["content-type"] || "").toLowerCase();
