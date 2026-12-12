@@ -403,7 +403,7 @@ body.light-theme .sub{color:#656d7b!important}
 <div class="admin-section"><h3>Configuration</h3><p class="admin-muted">API keys and secrets are never displayed here. Manage private environment variables securely in Render.</p><a class="admin-link" href="https://dashboard.render.com/" target="_blank" rel="noopener">Open Render environment settings ↗</a></div>
 <div class="admin-section"><h3>Admin access</h3><p class="admin-muted">This dashboard is protected by server-side administrator verification. Only the configured admin email can access these details. Google sign-in does not grant access to your Gmail inbox.</p></div>
 <div class="admin-foot" id="adminDetails">Loading administrator status…</div>
-</section><div class="messages" id="messages"></div></div><footer class="composewrap" id="composewrap"><div class="filechip" id="filechip"></div><form class="composer" id="form"><button type="button" class="attach plus-attach" id="attachMenuButton" aria-label="Add attachments" title="Add photos or files">＋</button><div class="attach-menu" id="attachMenu" hidden><div class="attach-menu-title">Add to your message</div><button type="button" id="attach" class="attach-option"><span>▧</span><span><strong>Photos</strong><small>Choose from gallery</small></span></button><button type="button" id="camera" class="attach-option"><span>📷</span><span><strong>Camera</strong><small>Take a picture</small></span></button><button type="button" id="documentAttach" class="attach-option"><span>📎</span><span><strong>Document</strong><small>Attach a text file</small></span></button><div class="attach-menu-divider"></div><button type="button" id="plusVoice" class="attach-option"><span>◉</span><span><strong>Voice</strong><small>Talk with KingA/S</small></span></button><button type="button" id="plusImage" class="attach-option"><span>✧</span><span><strong>Create image</strong><small>Generate an image</small></span></button><button type="button" id="plusVideo" class="attach-option"><span>▶</span><span><strong>Video</strong><small>Video tools</small></span></button><button type="button" id="plusBuilder" class="attach-option"><span>⌘</span><span><strong>Build a website or app</strong><small>Create files and preview a project</small></span></button></div><input type="file" id="photos" hidden accept="image/*" multiple><input type="file" id="cameraInput" hidden accept="image/*" capture="environment"><input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.xml,.log"><textarea id="input" rows="1" placeholder="Message KingA/S..."></textarea><button class="send" id="send">↑</button></form><div class="fine">KingA/S can make mistakes. Check important information.</div></footer></section></div>
+</section><div class="messages" id="messages"></div></div><footer class="composewrap" id="composewrap"><div class="filechip" id="filechip"></div><form class="composer" id="form"><button type="button" class="attach plus-attach" id="attachMenuButton" aria-label="Add attachments" title="Add photos or files">＋</button><div class="attach-menu" id="attachMenu" hidden><div class="attach-menu-title">Add to your message</div><button type="button" id="attach" class="attach-option"><span>▧</span><span><strong>Photos</strong><small>Choose from gallery</small></span></button><button type="button" id="camera" class="attach-option"><span>📷</span><span><strong>Camera</strong><small>Take a picture</small></span></button><button type="button" id="documentAttach" class="attach-option"><span>📎</span><span><strong>Document</strong><small>Attach a text file</small></span></button><div class="attach-menu-divider"></div><button type="button" id="plusVoice" class="attach-option"><span>◉</span><span><strong>Voice</strong><small>Talk with KingA/S</small></span></button><button type="button" id="plusImage" class="attach-option"><span>✧</span><span><strong>Create image</strong><small>Generate an image</small></span></button><button type="button" id="plusVideo" class="attach-option"><span>▶</span><span><strong>Video</strong><small>Video tools</small></span></button><button type="button" id="plusBuilder" class="attach-option"><span>⌘</span><span><strong>Build a website or app</strong><small>Create files and preview a project</small></span></button><button type="button" id="plusData" class="attach-option"><span>▦</span><span><strong>Analyze a CSV file</strong><small>View data, filter rows, calculate statistics and chart it</small></span></button></div><input type="file" id="photos" hidden accept="image/*" multiple><input type="file" id="cameraInput" hidden accept="image/*" capture="environment"><input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.xml,.log"><textarea id="input" rows="1" placeholder="Message KingA/S..."></textarea><button class="send" id="send">↑</button></form><div class="fine">KingA/S can make mistakes. Check important information.</div></footer></section></div>
 <script>
 const $=s=>document.querySelector(s);
 // Split the old shared scroll container into isolated, independently scrolling pages.
@@ -643,7 +643,106 @@ function buildPreviewDocument(){
  if(/<head[^>]*>/i.test(source))source=source.replace(/<head[^>]*>/i,match=>match+policy);
  else source=source.replace(/<html[^>]*>/i,match=>match+"<head>"+policy+"</head>");
  if(css){const style="<style>"+css.replace(/<\/style/gi,"<\\/style")+"</style>";if(/<\/head>/i.test(source))source=source.replace(/<\/head>/i,style+"</head>");else source=style+source}
- if(js){const script="<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt>";if(/<\/body>/i.test(source))source=source.replace(/<\/body>/i,script+"</body>");else source+=script}
+ if(js){const script="<scr"+"ipt>"+js.replace(/<\/script/gi,"<\\/script")+"</scr"+"ipt>";if(/<\/body>/i.test(source))source=source.replace(/<\/body>/i,script+"
+<script>
+/* Local CSV analysis: files stay in this browser and are not uploaded. */
+(()=>{
+ const $=s=>document.querySelector(s);
+ const menu=$("#attachMenu");
+ if(!menu||!$("#messages"))return;
+ const picker=document.createElement("input");
+ picker.type="file";picker.accept=".csv,.tsv,text/csv,text/tab-separated-values";picker.hidden=true;
+ document.body.append(picker);
+ const parseCSV=(text)=>{
+  text=String(text||"").replace(/^\uFEFF/,"");
+  const first=text.split(/\r?\n/,1)[0]||"";
+  const delimiter=(first.match(/\t/g)||[]).length>(first.match(/,/g)||[]).length?"\t":",";
+  const rows=[];let row=[],cell="",quoted=false;
+  for(let i=0;i<text.length;i++){
+   const ch=text[i],next=text[i+1];
+   if(ch==='"'&&quoted&&next==='"'){cell+='"';i++}
+   else if(ch==='"')quoted=!quoted;
+   else if(ch===delimiter&&!quoted){row.push(cell);cell=""}
+   else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&next==="\n")i++;row.push(cell);if(row.some(v=>v.trim()!==""))rows.push(row);row=[];cell=""}
+   else cell+=ch;
+  }
+  row.push(cell);if(row.some(v=>v.trim()!==""))rows.push(row);
+  if(!rows.length)throw Error("This file appears to be empty.");
+  const headers=rows.shift().map((v,i)=>v.trim()||"Column "+(i+1));
+  if(headers.length>80)throw Error("This file has too many columns (maximum 80).");
+  return {headers,rows:rows.slice(0,10000).map(r=>headers.map((_,i)=>String(r[i]??""))),delimiter};
+ };
+ const make=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+ function addDataCard(file,parsed){
+  const card=make("section","data-tool-card");
+  card.style.cssText="width:100%;max-width:780px;margin:14px 0;padding:15px;border:1px solid #303950;border-radius:15px;background:#111827;color:#eef1fb";
+  const heading=make("div","", "▦  "+file.name+" · Local data analysis");
+  heading.style.cssText="font-weight:750;font-size:15px;margin-bottom:5px";
+  const note=make("p","",parsed.rows.length+" rows · "+parsed.headers.length+" columns · processed on this device");
+  note.style.cssText="color:#aab2c8;font-size:12px;margin:0 0 12px";
+  const controls=make("div","");
+  controls.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px";
+  const filter=make("input");filter.placeholder="Filter rows…";filter.type="search";
+  filter.style.cssText="flex:1;min-width:150px;padding:10px;border:1px solid #39435e;border-radius:9px;background:#0b1120;color:#fff";
+  const numeric=parsed.headers.filter((h,i)=>parsed.rows.some(r=>r[i].trim()!==""&&Number.isFinite(Number(r[i]))));
+  const column=make("select");column.style.cssText="max-width:45%;padding:9px;border:1px solid #39435e;border-radius:9px;background:#0b1120;color:#fff";
+  parsed.headers.forEach((h,i)=>{const o=make("option","",h);o.value=String(i);column.append(o)});
+  const chartType=make("select");chartType.style.cssText=column.style.cssText;
+  [["bar","Bar chart"],["line","Line chart"]].forEach(([v,t])=>{const o=make("option","",t);o.value=v;chartType.append(o)});
+  controls.append(filter,column,chartType);
+  const summary=make("div","");summary.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0";
+  const chart=make("canvas");chart.height=190;chart.style.cssText="width:100%;height:190px;display:block;background:#0b1120;border:1px solid #252d40;border-radius:10px;margin:10px 0";
+  const tableWrap=make("div","");tableWrap.style.cssText="overflow:auto;max-height:360px;border:1px solid #293149;border-radius:10px";
+  const table=make("table","");table.style.cssText="border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap";
+  const footer=make("div","");footer.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#aab2c8;font-size:12px;margin-top:10px";
+  const count=make("span","");
+  const download=make("button","","Download filtered CSV");download.type="button";download.style.cssText="border:1px solid #39435e;border-radius:9px;padding:9px 12px;background:#1b2336;color:#fff";
+  footer.append(count,download);tableWrap.append(table);
+  card.append(heading,note,controls,summary,chart,tableWrap,footer);
+  $("#messages").append(card);
+  let sortIndex=-1,ascending=true,filtered=[];
+  const escapeCSV=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const drawChart=()=>{
+   const ctx=chart.getContext("2d"),w=chart.width=Math.max(300,Math.floor(chart.clientWidth*devicePixelRatio)),h=chart.height=190*devicePixelRatio;
+   ctx.clearRect(0,0,w,h);ctx.fillStyle="#0b1120";ctx.fillRect(0,0,w,h);
+   const idx=Number(column.value),values=filtered.slice(0,40).map(r=>Number(r[idx]));
+   if(!numeric.includes(parsed.headers[idx])||!values.length||values.some(v=>!Number.isFinite(v))){ctx.fillStyle="#aab2c8";ctx.font="13px sans-serif";ctx.fillText("Choose a numeric column to chart.",14,30);return}
+   const max=Math.max(0,...values),min=Math.min(0,...values),range=max-min||1,pad=24*devicePixelRatio,base=h-pad-(0-min)/range*(h-2*pad);
+   ctx.strokeStyle="#53617d";ctx.beginPath();ctx.moveTo(pad,base);ctx.lineTo(w-pad,base);ctx.stroke();
+   const step=(w-2*pad)/Math.max(1,values.length),bar=Math.max(2,step*.65);
+   values.forEach((v,i)=>{const y=h-pad-(v-min)/range*(h-2*pad);ctx.fillStyle="#9b8cff";if(chartType.value==="bar")ctx.fillRect(pad+i*step+(step-bar)/2,Math.min(y,base),bar,Math.max(1,Math.abs(base-y)));else{const x=pad+i*step+step/2;if(i===0)ctx.beginPath(),ctx.moveTo(x,y);else ctx.lineTo(x,y);}});
+   if(chartType.value==="line"){ctx.strokeStyle="#9b8cff";ctx.lineWidth=2*devicePixelRatio;ctx.stroke()}
+   ctx.fillStyle="#aab2c8";ctx.font=(11*devicePixelRatio)+"px sans-serif";ctx.fillText(parsed.headers[idx]+" · first "+values.length+" rows",pad,16*devicePixelRatio);
+  };
+  const render=()=>{
+   const q=filter.value.toLowerCase();
+   filtered=parsed.rows.filter(r=>r.some(v=>v.toLowerCase().includes(q)));
+   if(sortIndex>=0)filtered.sort((a,b)=>{const x=a[sortIndex],y=b[sortIndex],nx=Number(x),ny=Number(y);const cmp=x.trim()!==""&&y.trim()!==""&&Number.isFinite(nx)&&Number.isFinite(ny)?nx-ny:x.localeCompare(y);return ascending?cmp:-cmp});
+   summary.textContent="";
+   const makeStat=(label,value)=>{const box=make("div","");box.style.cssText="background:#1a2234;border:1px solid #2c3853;border-radius:9px;padding:8px 11px;min-width:95px";const a=make("div","",label);a.style.cssText="color:#aab2c8;font-size:11px";const b=make("strong","",value);b.style.cssText="display:block;margin-top:3px;font-size:15px";box.append(a,b);summary.append(box)};
+   makeStat("Rows",filtered.length.toLocaleString());makeStat("Columns",parsed.headers.length);
+   const idx=Number(column.value),nums=filtered.map(r=>Number(r[idx])).filter(Number.isFinite);
+   if(nums.length){const avg=nums.reduce((a,b)=>a+b,0)/nums.length;makeStat("Average · "+parsed.headers[idx],avg.toLocaleString(undefined,{maximumFractionDigits:2}));makeStat("Total",nums.reduce((a,b)=>a+b,0).toLocaleString(undefined,{maximumFractionDigits:2}))}
+   table.textContent="";const thead=make("thead"),tr=make("tr");
+   parsed.headers.forEach((head,i)=>{const th=make("th","",head+(sortIndex===i?(ascending?" ↑":" ↓"):""));th.style.cssText="position:sticky;top:0;text-align:left;padding:9px;background:#202a40;color:#e9eaff;border-bottom:1px solid #39435e;cursor:pointer";th.onclick=()=>{if(sortIndex===i)ascending=!ascending;else{sortIndex=i;ascending=true}render()};tr.append(th)});thead.append(tr);table.append(thead);
+   const body=make("tbody");filtered.slice(0,200).forEach(row=>{const r=make("tr");row.forEach(value=>{const td=make("td","",value);td.style.cssText="padding:8px;border-bottom:1px solid #252d40;color:#e3e7f3;max-width:260px;overflow:hidden;text-overflow:ellipsis";r.append(td)});body.append(r)});table.append(body);
+   count.textContent="Showing "+Math.min(filtered.length,200)+" of "+filtered.length+" matching rows"+(parsed.rows.length>=10000?" · limited to first 10,000 source rows":"");
+   drawChart();
+  };
+  filter.addEventListener("input",render);column.addEventListener("change",render);chartType.addEventListener("change",drawChart);
+  download.onclick=()=>{const csv=[parsed.headers,...filtered].map(r=>r.map(escapeCSV).join(",")).join("\r\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=make("a");a.href=url;a.download="kingas-filtered-data.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  render();$("#scroll").scrollTop=$("#scroll").scrollHeight;
+ }
+ $("#plusData")?.addEventListener("click",()=>{menu.hidden=true;picker.click()});
+ picker.addEventListener("change",async()=>{
+  const file=picker.files?.[0];picker.value="";if(!file)return;
+  if(file.size>5*1024*1024){alert("Please choose a CSV under 5 MB.");return}
+  try{const parsed=parseCSV(await file.text());addDataCard(file,parsed)}
+  catch(error){alert("Could not analyze this file: "+error.message)}
+ });
+})();
+</script>
+</body>");else source+=script}
  return source;
 }
 function previewBuilder(){
