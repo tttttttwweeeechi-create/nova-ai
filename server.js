@@ -143,7 +143,7 @@ app.post("/api/chat", async (req, res) => {
 
 const CLOUDFLARE_IMAGE_MODEL = process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
 function cloudflareReady() {
-  return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN);
+  return Boolean(String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() && String(process.env.CLOUDFLARE_API_TOKEN || "").trim());
 }
 app.get("/api/media/config", (_req, res) => {
   res.json({
@@ -167,13 +167,17 @@ app.post("/api/media/generate", async (req, res) => {
     if (prompt.length < 3 || prompt.length > 1800) {
       return res.status(400).json({ error: "Enter an image prompt between 3 and 1,800 characters." });
     }
+    const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+    const apiToken = String(process.env.CLOUDFLARE_API_TOKEN || "").trim();
+    if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+      return res.status(503).json({ error: "Your Cloudflare Account ID in Render looks invalid. Copy the 32-character Account ID from your Cloudflare dashboard and update CLOUDFLARE_ACCOUNT_ID. Do not share your API token." });
+    }
     const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
-      encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID) + "/ai/run/" +
-      encodeURIComponent(CLOUDFLARE_IMAGE_MODEL);
+      accountId + "/ai/run/" + encodeURIComponent(CLOUDFLARE_IMAGE_MODEL);
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
-        "Authorization": "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+        "Authorization": "Bearer " + apiToken,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ prompt }),
@@ -185,7 +189,14 @@ app.post("/api/media/generate", async (req, res) => {
       let detail = "Cloudflare could not generate the image (HTTP " + response.status + ").";
       try {
         const errorData = JSON.parse(body.toString("utf8"));
-        detail = errorData.errors?.[0]?.message || errorData.error || detail;
+        const providerError = errorData.errors?.[0];
+        if (String(providerError?.code) === "7003") {
+          detail = "Cloudflare says 'No route for the URI' (error 7003). The Account ID in Render is likely incorrect or belongs to a different Cloudflare account. Check CLOUDFLARE_ACCOUNT_ID in Render against the 32-character Account ID shown in your Cloudflare dashboard. Keep your API token private.";
+        } else if (String(providerError?.code) === "10000" || response.status === 401 || response.status === 403) {
+          detail = "Cloudflare rejected the API token or its permissions. Check that CLOUDFLARE_API_TOKEN is valid and has permission to use Workers AI for this account. Never share the token here.";
+        } else {
+          detail = providerError?.message || errorData.error || detail;
+        }
       } catch {}
       return res.status(response.status >= 500 ? 502 : response.status).json({ error: detail });
     }
