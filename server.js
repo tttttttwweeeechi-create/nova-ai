@@ -148,47 +148,50 @@ const noGuests = (req, res, next) => req.user?.role === "guest"
   : next();
 
 function decodeSearchText(value) {
-  return String(value || "")
-    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#x27;|&#39;/gi, "'")
-    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&nbsp;/gi, " ")
-    .replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+  return String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#x27;|&#39;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ").replace(/<[^>]*>/g, " ").replace(/[ \t\r\n]+/g, " ").trim();
 }
 function unwrapSearchUrl(value) {
   try {
     const parsed = new URL(value, "https://duckduckgo.com");
     const target = parsed.searchParams.get("uddg");
     const url = target ? new URL(target) : parsed;
-    if (!["http:", "https:"].includes(url.protocol)) return null;
-    if (/^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.)/i.test(url.hostname) || url.hostname.endsWith(".local")) return null;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".local") || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return null;
     return url.href;
   } catch { return null; }
 }
 async function searchWeb(query) {
   const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query.slice(0, 300)), {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-      "Accept": "text/html,application/xhtml+xml",
-      "Accept-Language": "en-US,en;q=0.9"
-    },
+    headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
     signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) throw new Error("Web search returned HTTP " + response.status);
   const html = await response.text();
-  if (/anomaly|unusual traffic|captcha/i.test(html) && !/class=["']result__a["']/i.test(html)) throw new Error("Search provider returned an anti-bot page");
+  if (html.toLowerCase().includes("captcha") || html.toLowerCase().includes("anomaly")) throw new Error("Search provider returned an anti-bot page");
   const results = [];
-  const anchorPattern = /<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi;
-  let match;
-  while ((match = anchorPattern.exec(html)) && results.length < 5) {
-    const tag = match[0].slice(0, match[0].indexOf(">") + 1);
-    if (!/class=["'][^"']*result__a/i.test(tag)) continue;
+  for (const part of html.split("<a")) {
+    const tagEnd = part.indexOf(">");
+    if (tagEnd < 0) continue;
+    const tag = part.slice(0, tagEnd + 1);
+    if (!tag.includes("result__a")) continue;
     const hrefMatch = tag.match(/href=["']([^"']+)["']/i);
     if (!hrefMatch) continue;
+    const rawTitle = part.slice(tagEnd + 1).split("</a>")[0];
+    const title = decodeSearchText(rawTitle);
     const url = unwrapSearchUrl(hrefMatch[1].replace(/&amp;/g, "&"));
-    const title = decodeSearchText(match[1]);
     if (!url || !title || results.some(item => item.url === url)) continue;
-    const nearby = html.slice(match.index, Math.min(html.length, match.index + 1800));
-    const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div)>/i);
-    results.push({ title, url, snippet: decodeSearchText(snippetMatch?.[1] || "") });
+    const snippetPart = html.slice(html.indexOf(part) + part.length, html.indexOf(part) + part.length + 1800);
+    const snippetStart = snippetPart.indexOf("result__snippet");
+    let snippet = "";
+    if (snippetStart >= 0) {
+      const snippetTagEnd = snippetPart.indexOf(">", snippetStart);
+      if (snippetTagEnd >= 0) snippet = decodeSearchText(snippetPart.slice(snippetTagEnd + 1).split("</")[0]);
+    }
+    results.push({ title, url, snippet });
+    if (results.length >= 5) break;
   }
   if (!results.length) throw new Error("Search provider returned no parseable results");
   return results;
@@ -443,7 +446,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     let webContext = "";
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
     const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
-    const wantsWebSearch = /\\b(search|browse|look up|google|find online|check online|on the internet|from the web|web sources|source links|latest|newest|current|right now|today|this week|recent (news|updates|version)|price today|weather today)\\b/i.test(latestText);
+    const searchText = latestText.toLowerCase();
+    const wantsWebSearch = ["search", "browse", "look up", "google", "find online", "check online", "internet", "web", "latest", "newest", "current", "right now", "today", "this week", "recent", "price today", "weather today", "source links"].some(term => searchText.includes(term));
     if (wantsWebSearch) {
       try {
         const results = await searchWeb(latestText);
