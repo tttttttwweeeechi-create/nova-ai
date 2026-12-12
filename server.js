@@ -743,8 +743,49 @@ app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 250);
   const url = String(req.query.url || "").trim().slice(0, 1000);
   if (!query && !url) return res.status(400).json({ error: "Add ?q=your+search or ?url=https://example.com" });
-  const prompt = url ? "Summarize this webpage: " + url : "Search the web for " + query;
+  const prompt = url ? "Use live web search to find and summarize this webpage: " + url : "Search the web for " + query;
   try {
+    if (String(process.env.AI_PROVIDER || "").toLowerCase() === "openai") {
+      const base = (process.env.AI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+      const completion = await fetchOpenAIResponses({
+        url: base + "/responses",
+        headers: { "Authorization": "Bearer " + activeAiApiKey(), "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(60000),
+        body: {
+          model: process.env.AI_MODEL || "gpt-6.3-astra",
+          messages: [{ role: "user", content: prompt + ". Return at least one source citation." }],
+          max_completion_tokens: 1800,
+          reasoning_effort: "high"
+        },
+        enableWebSearch: true
+      });
+      if (!completion.response.ok) {
+        const detail = await completion.response.text().catch(() => "OpenAI web search test failed.");
+        recordAdminDiagnostic("web_test_openai_error", detail.slice(0, 400), completion.response.status, completion.model);
+        return res.status(502).json({ ok: false, error: "OpenAI web search returned HTTP " + completion.response.status });
+      }
+      let answer = "";
+      let buffer = "";
+      for await (const chunk of completion.response.body) {
+        buffer += new TextDecoder().decode(chunk);
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const event = JSON.parse(payload);
+            const delta = event.choices?.[0]?.delta?.content;
+            if (typeof delta === "string") answer += delta;
+          } catch {}
+        }
+      }
+      const sources = [...answer.matchAll(/^\s*\d+\.\s*(.*?)\s+—\s+(https?:\/\/\S+)/gm)]
+        .map(match => ({ title: match[1].trim(), url: match[2].trim() }));
+      recordAdminDiagnostic("web_test_openai", sources.length ? "OpenAI hosted web search returned " + sources.length + " source citations." : "OpenAI hosted web search returned no parsed citations.", sources.length ? 200 : 502, completion.model);
+      return res.json({ ok: sources.length > 0, attempted: true, provider: "OpenAI hosted web_search", sources, answer: answer.slice(0, 1500), error: sources.length ? null : "No source citations were returned." });
+    }
     const result = await researchForMessage([{ role: "user", content: prompt }]);
     const sources = Array.isArray(result.sources) ? result.sources : [];
     if (Array.isArray(result.diag) && result.diag.length) {
