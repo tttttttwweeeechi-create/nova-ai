@@ -254,7 +254,7 @@ async function search(query, signal) {
     { name: "Google News RSS", url: "https://news.google.com/rss/search?q=" + encodeURIComponent(q + " when:7d") + "&hl=en-US&gl=US&ceid=US:en", parse(xml) {
       const results = [], items = xml.match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
       for (const item of items) {
-        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\\[CDATA\\[/, "").replace(/\\]\\]>$/, ""));
+        const read = tag => decode(readXmlTag(item, tag).replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, ""));
         const title = read("title"), raw = read("link"), url = raw ? unwrapSearchUrl(raw, "https://news.google.com") : null;
         const published = read("pubDate");
         const description = read("description");
@@ -388,12 +388,12 @@ export async function researchForMessage(messages, signal) {
     const sources = pageResults.filter(Boolean).filter(item => {
       try {
         const parsed = new URL(item.url);
-        const path = parsed.pathname.replace(/\\/+$/, "");
-        const host = parsed.hostname.toLowerCase().replace(/^www\\./, "");
+        const path = parsed.pathname.replace(/\/+$/, "");
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
         const isHomepage = !path || path === "/";
         const isKnownListingPage = host === "newsbreak.com" || host.endsWith(".newsbreak.com");
         const hasArticleLikePath = path.split("/").filter(Boolean).length >= 2 ||
-          /\\.(html?|amp|php)$/i.test(path);
+          /\.(html?|amp|php)$/i.test(path);
         return !isHomepage && !isKnownListingPage && (hasArticleLikePath || !path.includes("-"));
       } catch { return false; }
     });
