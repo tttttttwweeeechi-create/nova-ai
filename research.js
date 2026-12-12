@@ -55,7 +55,7 @@ async function resolvePublic(host) {
   return records;
 }
 export function createPinnedLookup(address, family) {
-  if (!address || ![4, 6].includes(family) || net.isIP(address) !== family) {
+  if (!address || ![4, 6].includes(family) || net.isIP(address) !== family || !publicAddress(address)) {
     throw new Error("A valid resolved IP address is required for a pinned request.");
   }
   return (_hostname, options, callback) => {
