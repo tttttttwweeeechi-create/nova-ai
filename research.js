@@ -292,11 +292,14 @@ export async function researchForMessage(messages, signal) {
   const urls = [...message.matchAll(/https?:\/\/[^\s<>"']+/gi)]
     .map(m => m[0].replace(/[),.;]+$/,"")).slice(0,2);
   const query = message.replace(/https?:\/\/\S+/gi," ").replace(/^\s*(please\s+)?(search|browse|look\s*up|research)\s*(the web|online|the internet)?\s*(for|about)?\s*/i," ").trim().slice(0,250);
+  const searchQuery = /\b(latest|recent|current|today|this week|this month|this year|breaking|right now)\b/i.test(message)
+    ? (query + " latest updates " + new Date().getUTCFullYear()).trim().slice(0, 300)
+    : query;
   const sources = [];
   const failures = [];
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
-      await search(query || message, signal);
+      await search(searchQuery || message, signal);
     const pageResults = await Promise.all(targets.slice(0, 3).map(async item => {
       try {
         const response = await safeGet(item.url, signal);
