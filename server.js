@@ -57,11 +57,11 @@ function safeEqual(a, b) {
   return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
 }
 function getSession(req) {
-  const raw = (req.headers.cookie || "").split(";").map(v => v.trim()).find(v => v.startsWith(COOKIE_NAME + "="))?.slice(COOKIE_NAME.length + 1);
-  if (!raw) return null;
-  const [payload, signature] = decodeURIComponent(raw).split(".");
-  if (!payload || !signature || !safeEqual(sign(payload), signature)) return null;
   try {
+    const raw = (req.headers.cookie || "").split(";").map(v => v.trim()).find(v => v.startsWith(COOKIE_NAME + "="))?.slice(COOKIE_NAME.length + 1);
+    if (!raw) return null;
+    const [payload, signature] = decodeURIComponent(raw).split(".");
+    if (!payload || !signature || !safeEqual(sign(payload), signature)) return null;
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (!data.exp || data.exp < Date.now()) return null;
     return data;
