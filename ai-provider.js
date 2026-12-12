@@ -77,7 +77,8 @@ export async function fetchChatCompletion({
     await response.body?.cancel?.().catch?.(() => {});
   }
 
-  const backupUrl = String(backupProvider?.url || "").replace(/\\/$/, "");
+  const backupUrlRaw = String(backupProvider?.url || "").trim();
+  const backupUrl = backupUrlRaw.endsWith("/") ? backupUrlRaw.slice(0, -1) : backupUrlRaw;
   const backupKey = String(backupProvider?.apiKey || "").trim();
   const backupModel = String(backupProvider?.model || "").trim();
   if (backupUrl && backupKey && backupModel) {
