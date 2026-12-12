@@ -1158,7 +1158,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           url: base + "/chat/completions", headers: requestHeaders, signal: requestSignal,
           body: requestBody,
           fallbackModel: groqNativeSearchEligible && wantsWebSearch ? "" :
-            (process.env.AI_FALLBACK_MODEL || (!hasImages && base.includes("api.groq.com") ? "llama-3.3-70b-versatile" : ""))
+            String(process.env.AI_FALLBACK_MODEL || "").trim()
         });
     const response = completion.response;
     const activeModel = completion.model;
