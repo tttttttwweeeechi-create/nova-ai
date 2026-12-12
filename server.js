@@ -703,6 +703,35 @@ function cleanLearningEntry(raw) {
   };
 }
 
+let adminSchemaPromise = null;
+const ownerEmail = () => String(process.env.CREATOR_EMAIL || process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+async function ensureAdminSchema() {
+  if (!learningPool) throw new Error("Persistent database is required for admin management.");
+  if (!adminSchemaPromise) adminSchemaPromise = learningPool.query(`
+    CREATE TABLE IF NOT EXISTS kingas_admins (
+      email TEXT PRIMARY KEY,
+      role TEXT NOT NULL CHECK (role IN ('owner','admin')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS kingas_admins_role_idx ON kingas_admins (role);
+  `).then(async () => {
+    const owner = ownerEmail();
+    if (owner) await learningPool.query(
+      "INSERT INTO kingas_admins (email, role, created_by) VALUES ($1, 'owner', $1) ON CONFLICT (email) DO UPDATE SET role='owner'",
+      [owner]
+    );
+  }).catch(error => { adminSchemaPromise = null; throw error; });
+  await adminSchemaPromise;
+}
+async function lookupAdmin(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return null;
+  if (!learningPool) return normalized === ownerEmail() ? { email: normalized, role: "owner" } : null;
+  await ensureAdminSchema();
+  const result = await learningPool.query("SELECT email, role, created_at FROM kingas_admins WHERE email=$1", [normalized]);
+  return result.rows[0] || null;
+}
 function requireAuth(req, res, next) {
   const session = getSession(req);
   if (!session || !session.email) {
@@ -711,12 +740,23 @@ function requireAuth(req, res, next) {
   req.user = session;
   next();
 }
-function requireAdmin(req, res, next) {
+async function requireAdmin(req, res, next) {
   const session = getSession(req);
-  if (!session || session.email !== ADMIN_EMAIL || session.role !== "admin") {
-    return res.status(403).json({ error: "Administrator sign-in required." });
+  if (!session?.email) return res.status(403).json({ error: "Administrator sign-in required." });
+  try {
+    const admin = await lookupAdmin(session.email);
+    if (!admin) return res.status(403).json({ error: "Administrator sign-in required." });
+    req.user = { ...session, role: "admin", adminRole: admin.role };
+    next();
+  } catch (error) {
+    recordAdminDiagnostic("admin_access_check", error);
+    res.status(503).json({ error: "Administrator access could not be verified. Please try again." });
   }
-  req.user = session;
+}
+function requireOwner(req, res, next) {
+  if (req.user?.adminRole !== "owner" || req.user?.email !== ownerEmail()) {
+    return res.status(403).json({ error: "Only the KingA/S owner can manage administrators." });
+  }
   next();
 }
 
@@ -790,7 +830,10 @@ app.post("/api/auth/google", googleAuthLimiter, async (req, res) => {
       return res.status(401).json({ error: "Google could not verify this account. Please try signing in again." });
     }
     const email = String(claims.email || "").toLowerCase();
-    const role = email === ADMIN_EMAIL ? "admin" : "user";
+    let admin = null;
+    try { admin = await lookupAdmin(email); }
+    catch (error) { recordAdminDiagnostic("admin_login_lookup", error); }
+    const role = admin ? "admin" : "user";
     const data = { email, name: String(claims.name || email), picture: String(claims.picture || ""), role, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
     const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
     const token = payload + "." + sign(payload);
@@ -826,7 +869,9 @@ app.post("/api/logout", (_req, res) => {
 app.get("/api/admin/overview", requireAdmin, (_req, res) => {
   res.json({
     role: "admin",
-    adminEmail: ADMIN_EMAIL,
+    adminEmail: req.user.email,
+    adminRole: req.user.adminRole,
+    ownerEmail: ownerEmail(),
     aiConnected: Boolean(activeAiApiKey() && !activeAiApiKey().startsWith("YOUR_PRIVATE_")),
     model: activeAiModel("openai/gpt-oss-120b"),
     aiProvider: String(process.env.AI_PROVIDER || "").toLowerCase() === "openai" ? "OpenAI Responses API with native web search" : (process.env.AI_BASE_URL ? "Custom OpenAI-compatible provider" : "Groq-compatible API"),
@@ -837,6 +882,48 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     webSearchProviders: getAvailableSearchProviders(),
     recentIssueCount: adminDiagnostics.length
   });
+});
+app.get("/api/admin/admins", requireAdmin, requireOwner, async (_req, res) => {
+  try {
+    await ensureAdminSchema();
+    const result = await learningPool.query("SELECT email, role, created_at AS \"createdAt\" FROM kingas_admins ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, email");
+    res.set("Cache-Control", "no-store");
+    res.json({ admins: result.rows });
+  } catch (error) {
+    recordAdminDiagnostic("admin_list", error);
+    res.status(503).json({ error: "Could not load administrator accounts." });
+  }
+});
+app.post("/api/admin/admins", requireAuth, requireAdmin, requireOwner, async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: "Enter a valid email address." });
+  }
+  if (email === ownerEmail()) return res.status(400).json({ error: "The owner account is already protected." });
+  try {
+    await ensureAdminSchema();
+    await learningPool.query(
+      "INSERT INTO kingas_admins (email, role, created_by) VALUES ($1, 'admin', $2) ON CONFLICT (email) DO UPDATE SET role='admin'",
+      [email, req.user.email]
+    );
+    res.status(201).json({ added: true, email, role: "admin", freeAccess: true });
+  } catch (error) {
+    recordAdminDiagnostic("admin_add", error);
+    res.status(503).json({ error: "Could not add this administrator." });
+  }
+});
+app.delete("/api/admin/admins/:email", requireAuth, requireAdmin, requireOwner, async (req, res) => {
+  const email = String(req.params.email || "").trim().toLowerCase();
+  if (!email || email === ownerEmail()) return res.status(400).json({ error: "The owner account cannot be removed." });
+  try {
+    await ensureAdminSchema();
+    const result = await learningPool.query("DELETE FROM kingas_admins WHERE email=$1 AND role='admin' RETURNING email", [email]);
+    if (!result.rowCount) return res.status(404).json({ error: "That administrator was not found." });
+    res.json({ removed: true, email });
+  } catch (error) {
+    recordAdminDiagnostic("admin_remove", error);
+    res.status(503).json({ error: "Could not remove this administrator." });
+  }
 });
 app.get("/api/admin/diagnostics", requireAdmin, (_req, res) => {
   res.set("Cache-Control", "no-store");
