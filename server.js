@@ -17,6 +17,7 @@ import { extractGroqCitationSources } from "./provider-citations.js";
 import { buildBrainInstructions, classifyIntent, rankRelevantMemories } from "./brain-core.js";
 import { cleanKnowledgeItem, mergeKnowledgeItems, rankKnowledgeItems } from "./brain-knowledge.js";
 import { createBrainPlan, buildOrchestrationInstructions } from "./brain-orchestrator.js";
+import { evaluateAnswerQuality } from "./brain-evaluator.js";
 import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin } from "./admin-access.js";
 import { estimateTokenCount, normalizeProviderUsage, buildUsageRecord } from "./usage-meter.js";
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
@@ -1516,6 +1517,8 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         return res.status(502).json({ error: "KingA/S couldn't complete that web search. Please try again." });
       }
       await recordAiUsage({ req, feature: "chat", provider: "groq", model: activeModel, usage: payload.usage, inputText: JSON.stringify(providerMessages), outputText: answer });
+      const qualityReview = evaluateAnswerQuality({ plan: brainPlan, answer, sources: providerSources });
+      recordAdminDiagnostic("brain_quality_review", "Brain v3 quality checks: " + qualityReview.passed + " passed, " + qualityReview.failed + " need review.", 200, activeModel);
       recordAdminDiagnostic("groq_browser_search", "Groq native browser search returned a completed answer.", 200, activeModel);
       streaming = true;
       res.status(200);
@@ -1529,6 +1532,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
         res.write("data: " + JSON.stringify({ delta: answer.slice(offset, offset + 1200) }) + "\n\n");
       }
       if (providerSources.length) res.write("data: " + JSON.stringify({ kingas_sources: providerSources }) + "\n\n");
+      res.write("data: " + JSON.stringify({ kingas_quality: qualityReview }) + "\n\n");
       res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
       res.end();
       return;
@@ -1548,6 +1552,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     let buffer = "";
     let streamedOutput = "";
     let streamedUsage = null;
+    let streamedSources = [];
     for await (const chunk of response.body) {
       buffer += decoder.decode(chunk, { stream: true });
       const lines = buffer.split("\n");
@@ -1562,6 +1567,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           if (Array.isArray(parsed.kingas_sources) && parsed.kingas_sources.length) {
             const providerSources = normalizeResearchSources(parsed.kingas_sources);
             if (providerSources.length) {
+              streamedSources = [...streamedSources, ...providerSources].slice(0, 10);
               try {
                 await persistKnowledgeItems(providerSources);
                 knowledgeBrowser.items = mergeKnowledgeItems(knowledgeBrowser.items, providerSources, 500);
@@ -1589,6 +1595,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       }
     }
     await recordAiUsage({ req, feature: "chat", provider: completion.usedBackupProvider ? "backup" : (openAIProvider ? "openai" : String(process.env.AI_PROVIDER || "groq")), model: activeModel, usage: streamedUsage, inputText: JSON.stringify(providerMessages), outputText: streamedOutput });
+    const qualityReview = evaluateAnswerQuality({ plan: brainPlan, answer: streamedOutput, sources: streamedSources });
+    recordAdminDiagnostic("brain_quality_review", "Brain v3 quality checks: " + qualityReview.passed + " passed, " + qualityReview.failed + " need review.", 200, activeModel);
+    res.write("data: " + JSON.stringify({ kingas_quality: qualityReview }) + "\n\n");
     res.write("data: " + JSON.stringify({ done: true, model: activeModel }) + "\n\n");
     res.end();
   } catch (error) {
