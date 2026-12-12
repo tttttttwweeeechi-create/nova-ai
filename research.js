@@ -242,7 +242,7 @@ async function search(query, signal) {
         const tag = part.slice(0, end + 1); if (!tag.includes("result__a")) continue;
         const href = tag.match(/href=["']([^"']+)["']/i)?.[1];
         const title = decode(part.slice(end + 1).split("</a>")[0]);
-        const url = href ? unwrapSearchUrl(href.replace(/&amp;/g, "&")) : null;
+        const url = href ? unwrapSearchUrl(href.replace(/&amp;/g, "&"), "https://html.duckduckgo.com") : null;
         if (url && title) results.push({ title, url, snippet: "" });
         if (results.length >= 5) break;
       } return results;
