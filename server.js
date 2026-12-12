@@ -239,12 +239,17 @@ async function fetchWebPage(rawUrl) {
     const title = titleMatch ? decodeSearchText(titleMatch[1]) : url.hostname;
     const text = type.includes("text/plain") ? decodeSearchText(body).slice(0, 10000) : extractPageText(body);
     if (!text) throw new Error("No readable page text was found");
+    if (/unsupported client|browser.{0,30}not supported|enable javascript|javascript is required|captcha|access denied|temporarily blocked/i.test(title + " " + text.slice(0, 1200))) throw new Error("The site returned a browser-block or error page, not useful content");
     return { title, url: url.href, text };
   }
   throw new Error("Could not safely follow webpage redirects");
 }
+function extractSearchQuery(message) {
+  return String(message || "").replace(/^\s*(?:please\s+)?(?:can you|can u|could you|please)?\s*(?:search|browse|look up|find)\s+(?:(?:the )?(?:web|internet)\s+)?(?:for|about|on)?\s*/i, "").replace(/^\s*(?:the web|online|on the internet)\s+(?:for|about)?\s*/i, "").trim().slice(0, 300);
+}
 async function searchWeb(query) {
   const q = String(query || "").slice(0, 300);
+  if (!q || /^(can you|can u|could you)?\s*(search|browse)(\s+(the )?(web|internet))?[?.! ]*$/i.test(q)) throw new Error("Please provide a topic to search for.");
   const providers = [
     {
       name: "Bing RSS",
@@ -659,11 +664,12 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     const lastUserMessage = [...messages].reverse().find(m => m?.role === "user");
     const latestText = typeof lastUserMessage?.content === "string" ? lastUserMessage.content : Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
     const searchText = latestText.toLowerCase();
-    const wantsWebSearch = /https?:\/\//i.test(latestText) || ["search", "browse", "look up", "google", "find online", "check online", "internet", "web", "latest", "newest", "current", "right now", "today", "this week", "recent", "price today", "weather today", "source links"].some(term => searchText.includes(term));
+    const isSearchCapabilityQuestion = /^(?:can you|can u|could you|will you)?\s*(?:search|browse|use)\s*(?:(?:the )?(?:web|internet))?[?.! ]*$/i.test(latestText.trim());
+    const wantsWebSearch = !isSearchCapabilityQuestion && (/https?:\/\//i.test(latestText) || ["search", "browse", "look up", "google", "find online", "check online", "internet", "web", "latest", "newest", "current", "right now", "today", "this week", "recent", "price today", "weather today", "source links"].some(term => searchText.includes(term)));
     if (wantsWebSearch) {
       try {
         const directUrls = [...latestText.matchAll(/https?:\/\/[^\s<>"']+/gi)].map(match => match[0].replace(/[),.;]+$/, "")).slice(0, 2);
-        const results = directUrls.length ? directUrls.map(url => ({ title: url, url, snippet: "" })) : await searchWeb(latestText);
+        const results = directUrls.length ? directUrls.map(url => ({ title: url, url, snippet: "" })) : await searchWeb(extractSearchQuery(latestText));
         const pages = await Promise.allSettled(results.slice(0, 3).map(item => fetchWebPage(item.url)));
         const readable = pages.filter(item => item.status === "fulfilled").map(item => item.value);
         const failed = pages.filter(item => item.status === "rejected").length;
