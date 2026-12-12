@@ -332,12 +332,7 @@ function cloudflareReady() {
   return Boolean(String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim() && String(process.env.CLOUDFLARE_API_TOKEN || "").trim());
 }
 app.get("/api/media/config", (_req, res) => {
-  res.json({
-    imageConfigured: cloudflareReady(),
-    provider: "Cloudflare Workers AI",
-    imageModel: CLOUDFLARE_IMAGE_MODEL,
-    videoAvailable: false
-  });
+  res.json({ imageConfigured: cloudflareReady(), videoAvailable: false });
 });
 
 async function improveImagePrompt(original) {
@@ -367,7 +362,8 @@ async function improveImagePrompt(original) {
 app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req, res) => {
   try {
     if (!cloudflareReady()) {
-      return res.status(503).json({ error: "Free image generation is not connected yet. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN privately in Render Environment settings." });
+      recordAdminDiagnostic("image_configuration", "Cloudflare image provider credentials are not configured");
+      return res.status(503).json({ error: "Image creation is temporarily unavailable. Please try again later." });
     }
     const kind = req.body?.kind;
     const prompt = String(req.body?.prompt || "").trim();
@@ -381,7 +377,8 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
     const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
     const apiToken = String(process.env.CLOUDFLARE_API_TOKEN || "").trim();
     if (!/^[a-f0-9]{32}$/i.test(accountId)) {
-      return res.status(503).json({ error: "Your Cloudflare Account ID in Render looks invalid. Copy the 32-character Account ID from your Cloudflare dashboard and update CLOUDFLARE_ACCOUNT_ID. Do not share your API token." });
+      recordAdminDiagnostic("image_configuration", "Cloudflare account ID is invalid");
+      return res.status(503).json({ error: "Image creation is temporarily unavailable. Please try again later." });
     }
     const improvedPrompt = await improveImagePrompt(prompt);
     const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
@@ -410,7 +407,8 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
           detail = providerError?.message || errorData.error || detail;
         }
       } catch {}
-      return res.status(response.status >= 500 ? 502 : response.status).json({ error: detail });
+      recordAdminDiagnostic("image_provider_error", detail, response.status, CLOUDFLARE_IMAGE_MODEL);
+      return res.status(502).json({ error: "KingA/S couldn't create that image just now. Please try again." });
     }
 
     // Workers AI image models commonly return raw image bytes, not JSON.
@@ -419,8 +417,9 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
       let data = {};
       try { data = JSON.parse(body.toString("utf8")); } catch {}
       if (data.success === false) {
-        const detail = data.errors?.[0]?.message || data.error || "Cloudflare could not generate the image.";
-        return res.status(502).json({ error: detail });
+        const detail = data.errors?.[0]?.message || data.error || "Image provider returned an unsuccessful result.";
+        recordAdminDiagnostic("image_provider_error", detail, 502, CLOUDFLARE_IMAGE_MODEL);
+        return res.status(502).json({ error: "KingA/S couldn't create that image just now. Please try again." });
       }
       const encoded = data.result?.image;
       if (typeof encoded === "string" && encoded.length) {
@@ -435,9 +434,10 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
     const mime = contentType.split(";")[0].trim() || "image/png";
     return res.json({ kind: "image", url: "data:" + mime + ";base64," + body.toString("base64"), prompt: improvedPrompt, model: CLOUDFLARE_IMAGE_MODEL });
   } catch (error) {
+    recordAdminDiagnostic(error?.name === "TimeoutError" ? "image_timeout" : "image_transport_error", error, null, CLOUDFLARE_IMAGE_MODEL);
     const message = error?.name === "TimeoutError"
-      ? "Image generation took too long. Please try again."
-      : "KingA/S couldn't reach the image service. Check the Cloudflare settings in Render.";
+      ? "Image creation is taking longer than expected. Please try again."
+      : "KingA/S couldn't create that image just now. Please try again.";
     return res.status(502).json({ error: message });
   }
 });
