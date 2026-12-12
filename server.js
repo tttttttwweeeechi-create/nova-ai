@@ -10,7 +10,7 @@ import archiver from "archiver";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import pg from "pg";
-import { researchForMessage } from "./research.js";
+import { researchForMessage, getAvailableSearchProviders } from "./research.js";
 
 dotenv.config();
 const app = express();
@@ -697,6 +697,7 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     imageConfigured: cloudflareReady(),
     videoAvailable: false,
     uptimeSeconds: process.uptime(),
+    webSearchProviders: getAvailableSearchProviders(),
     recentIssueCount: adminDiagnostics.length
   });
 });
@@ -704,6 +705,32 @@ app.get("/api/admin/diagnostics", requireAdmin, (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ diagnostics: adminDiagnostics.slice(0, 30) });
 });
+
+app.get("/api/admin/web-test", requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const query = String(req.query.q || "").trim().slice(0, 250);
+  const url = String(req.query.url || "").trim().slice(0, 1000);
+  if (!query && !url) return res.status(400).json({ error: "Add ?q=your+search or ?url=https://example.com" });
+  const prompt = url ? "Summarize this webpage: " + url : "Search the web for " + query;
+  try {
+    const result = await researchForMessage([{ role: "user", content: prompt }]);
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    if (Array.isArray(result.diag) && result.diag.length) {
+      recordAdminDiagnostic("web_test", result.diag.join("; ").slice(0, 500), sources.length ? 200 : 502);
+    }
+    res.json({
+      ok: sources.length > 0,
+      attempted: Boolean(result.attempted),
+      provider: result.provider || "",
+      sources,
+      error: sources.length ? null : String(result.context || "No readable web sources were returned.").slice(0, 600)
+    });
+  } catch (error) {
+    recordAdminDiagnostic("web_test_error", error, 502);
+    res.status(502).json({ ok: false, error: "Live web test failed." });
+  }
+});
+
 
 app.get("/api/admin/self-test", requireAdmin, async (_req, res) => {
   res.set("Cache-Control", "no-store");
