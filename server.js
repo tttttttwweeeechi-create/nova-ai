@@ -1166,7 +1166,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
     }
 
     while (history.length && history[0].role !== "user") history.shift();
-    const groqNativeSearchEligible = !openAIProvider && base.includes("api.groq.com") && !hasImages &&
+    const backupProviderConfigured = Boolean(String(process.env.AI_BACKUP_BASE_URL || "").trim() &&
+      String(process.env.AI_BACKUP_API_KEY || "").trim() && String(process.env.AI_BACKUP_MODEL || "").trim());
+    const groqNativeSearchEligible = !backupProviderConfigured && !openAIProvider && base.includes("api.groq.com") && !hasImages &&
       ["openai/gpt-oss-120b", "openai/gpt-oss-20b"].includes(activeAiModel("openai/gpt-oss-120b"));
     let webContext = "";
     let wantsWebSearch = false;
@@ -1275,12 +1277,20 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
           url: base + "/chat/completions", headers: requestHeaders, signal: requestSignal,
           body: requestBody,
           fallbackModel: String(process.env.AI_FALLBACK_MODEL ||
-            (base.includes("api.groq.com") && !hasImages && requestModel !== "openai/gpt-oss-20b" ? "openai/gpt-oss-20b" : "")).trim()
+            (base.includes("api.groq.com") && !hasImages && requestModel !== "openai/gpt-oss-20b" ? "openai/gpt-oss-20b" : "")).trim(),
+          backupProvider: backupProviderConfigured ? {
+            url: process.env.AI_BACKUP_BASE_URL,
+            apiKey: process.env.AI_BACKUP_API_KEY,
+            model: process.env.AI_BACKUP_MODEL
+          } : null
         });
     const response = completion.response;
     const activeModel = completion.model;
     if (completion.usedFallback) {
-      recordAdminDiagnostic("provider_fallback_model", "Primary model was rate-limited; fallback model used.", 200, activeModel);
+      recordAdminDiagnostic("provider_fallback_model", "Primary model was rate-limited; same-provider fallback model used.", 200, activeModel);
+    }
+    if (completion.usedBackupProvider) {
+      recordAdminDiagnostic("provider_backup_used", "Primary provider and its fallback were rate-limited; independent backup provider handled the request.", 200, activeModel);
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
