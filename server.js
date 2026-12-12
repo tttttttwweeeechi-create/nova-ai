@@ -955,7 +955,9 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       wantsWebSearch = Boolean(research.attempted);
       webContext = String(research.context || "");
       if (Array.isArray(research.diag) && research.diag.length) {
-        recordAdminDiagnostic("web_research_diagnostic", research.diag.join("; ").slice(0,500), 502);
+        const detail = research.diag.join("; ").slice(0, 500);
+        recordAdminDiagnostic("web_research_diagnostic", detail, 502);
+        console.warn("[KingA/S] web research diagnostic:", detail);
       }
     } catch (researchError) {
       wantsWebSearch = true;
@@ -995,6 +997,7 @@ app.post("/api/chat", requireAuth, chatLimiter, async (req, res) => {
       const data = await response.json().catch(() => ({}));
       const detail = data.error?.message || data.message || "The AI provider rejected the request.";
       recordAdminDiagnostic(response.status === 429 ? "provider_rate_limit" : "provider_rejection", detail, response.status, activeModel);
+      console.error("[KingA/S] chat provider rejected request:", { status: response.status, model: activeModel, detail: String(detail).slice(0, 300) });
       const userMessage = response.status === 429
         ? "KingA/S is busy right now. Please try again in a little while."
         : "KingA/S couldn't complete that request just now. Please try again.";
