@@ -121,6 +121,21 @@ function pageText(html) {
     .replace(/<(br|\/p|\/div|\/article|\/section|\/h[1-6]|\/li)[^>]*>/gi,"\n")
     .replace(/<!--[\s\S]*?-->/g," ").replace(/<[^>]+>/g," ")).slice(0,10000);
 }
+export function unwrapSearchUrl(raw, base) {
+  const value = decode(String(raw || "")).trim();
+  if (!value) return null;
+  try {
+    const parsed = new URL(value, base || undefined);
+    const wrapped = parsed.searchParams.get("uddg") ||
+      parsed.searchParams.get("url") || parsed.searchParams.get("target");
+    const target = wrapped ? new URL(wrapped, parsed).href : parsed.href;
+    const safe = new URL(target);
+    if (!["http:", "https:"].includes(safe.protocol) || safe.username || safe.password) return null;
+    return safe.href;
+  } catch {
+    return null;
+  }
+}
 function parseResults(html, provider) {
   const out = [];
   if (provider === "bing") {
