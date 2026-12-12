@@ -12,7 +12,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(root, "public")));
 
-const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+const ADMIN_EMAIL = "asmanw212@gmail.com"; // Confirmed site-owner administrator account.
 const COOKIE_NAME = "kingas_session";
 const sessionSecret = process.env.SESSION_SECRET;
 if (!sessionSecret) throw new Error("SESSION_SECRET required");
