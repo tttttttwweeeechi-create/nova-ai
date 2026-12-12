@@ -633,7 +633,8 @@ async function loadAdmin(){
     $("#adminUptime").textContent=hours+"h "+minutes+"m";
     const manageSection=$("#adminManagementSection");
     manageSection.hidden=d.adminRole!=="owner";
-    if(d.adminRole==="owner"){ await loadAdminAccounts(); await loadAdminUsage(); }\n    else $("#adminUsageSection").hidden=true;
+    if(d.adminRole==="owner"){ await loadAdminAccounts(); await loadAdminUsage(); }
+    else $("#adminUsageSection").hidden=true;
     const diagnosticsResponse=await fetch("/api/admin/diagnostics",{cache:"no-store"});
     const diagnosticsData=await diagnosticsResponse.json();
     if(!diagnosticsResponse.ok)throw Error("Could not load private diagnostics.");
