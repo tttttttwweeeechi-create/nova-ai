@@ -92,7 +92,7 @@ function requestPinned(url, address, family, signal, maxBytes) {
       response.on("end", () => resolve({
         status: response.statusCode || 0,
         headers: response.headers,
-        body: Buffer.concat(chunks).toString("utf8")
+        body: Buffer.concat(chunks).toString("utf8"), finalUrl: url.href
       }));
       response.on("error", reject);
     });
@@ -375,13 +375,16 @@ export async function researchForMessage(messages, signal) {
         const title = response.body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
         const text = type.includes("text/plain") ? response.body.slice(0,10000) : pageText(response.body);
         if (!text) throw new Error("No readable text was found.");
-        return { title: decode(title) || item.title, url: item.url, text, published: extractPublishedDate(response.body) || item.published || null, pageRead: true, provider: item.provider || "" };
+        const resolvedUrl = response.finalUrl || item.url;
+        if (/^https?:\/\/news\.google\.com\//i.test(resolvedUrl)) throw new Error("Google News did not resolve to a publisher article.");
+        return { title: decode(title) || item.title, url: resolvedUrl, text, published: extractPublishedDate(response.body) || item.published || null, pageRead: true, provider: item.provider || "" };
       } catch (error) {
         failures.push(String(error.message || error).slice(0,140));
         // Search snippets remain usable as limited evidence when a publisher blocks
         // automated page access. Never describe these as full-page verification.
         const snippet = String(item.snippet || "").trim().slice(0,1200);
-        if (!snippet) return null;
+        // Never present an unresolved Google News redirect as a working publisher link.
+        if (/^https?:\/\/news\.google\.com\//i.test(item.url) || !snippet) return null;
         return { title: item.title, url: item.url, text: snippet, published: item.published || null, pageRead: false, provider: item.provider || "" };
       }
     }));
@@ -391,7 +394,7 @@ export async function researchForMessage(messages, signal) {
         const path = parsed.pathname.replace(/\/+$/, "");
         const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
         const isHomepage = !path || path === "/";
-        const isKnownListingPage = host === "newsbreak.com" || host.endsWith(".newsbreak.com");
+        const isKnownListingPage = host === "newsbreak.com" || host.endsWith(".newsbreak.com") || host === "news.google.com";
         const hasArticleLikePath = path.split("/").filter(Boolean).length >= 2 ||
           /\.(html?|amp|php)$/i.test(path);
         return !isHomepage && !isKnownListingPage && (hasArticleLikePath || !path.includes("-"));
