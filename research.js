@@ -308,9 +308,13 @@ export async function researchForMessage(messages, signal) {
   const urls = [...message.matchAll(/https?:\/\/[^\s<>"']+/gi)]
     .map(m => m[0].replace(/[),.;]+$/,"")).slice(0,2);
   const query = message.replace(/https?:\/\/\S+/gi," ").replace(/^\s*(please\s+)?(search|browse|look\s*up|research)\s*(the web|online|the internet)?\s*(for|about)?\s*/i," ").trim().slice(0,250);
+  const searchTopic = query
+    .replace(/\b(and|then)\s+(give|provide|show|list|include)\s+(me\s+)?(the\s+)?(top\s+)?\d*\s*(sources?|links?|citations?|references?)\b[\s\S]*$/i, "")
+    .replace(/\b(with|including)\s+(working\s+)?(links?|publication dates?|citations?|sources?)\b[\s\S]*$/i, "")
+    .replace(/\s+/g, " ").trim();
   const searchQuery = /\b(latest|recent|current|today|this week|this month|this year|breaking|right now)\b/i.test(message)
-    ? (query + " latest updates " + new Date().getUTCFullYear()).trim().slice(0, 300)
-    : query;
+    ? (searchTopic + " latest updates " + new Date().getUTCFullYear()).trim().slice(0, 300)
+    : searchTopic;
   const sources = [];
   const failures = [];
   try {
