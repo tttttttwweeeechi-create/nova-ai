@@ -1609,7 +1609,7 @@ app.get("/api/media/config", (_req, res) => {
   res.json({ imageConfigured: cloudflareReady(), videoAvailable: false });
 });
 
-async function improveImagePrompt(original) {
+async function improveImagePrompt(original, req = null) {
   if (!activeAiApiKey() || activeAiApiKey().startsWith("YOUR_PRIVATE_")) return original;
   try {
     const base = activeAiBaseUrl();
@@ -1630,7 +1630,11 @@ async function improveImagePrompt(original) {
     if (!response.ok) return original;
     const data = await response.json();
     const improved = String(data.choices?.[0]?.message?.content || "").trim();
-    return improved.length >= 8 && improved.length <= 2400 ? improved : original;
+    if (improved.length >= 8 && improved.length <= 2400) {
+      await recordAiUsage({ req, feature: "image-prompt", provider: String(process.env.AI_PROVIDER || "groq"), model: activeAiModel("openai/gpt-oss-120b"), usage: data.usage, inputText: original, outputText: improved });
+      return improved;
+    }
+    return original;
   } catch { return original; }
 }
 app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req, res) => {
@@ -1654,7 +1658,7 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
       recordAdminDiagnostic("image_configuration", "Cloudflare account ID is invalid");
       return res.status(503).json({ error: "Image creation is temporarily unavailable. Please try again later." });
     }
-    const improvedPrompt = await improveImagePrompt(prompt);
+    const improvedPrompt = await improveImagePrompt(prompt, req);
     const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
       accountId + "/ai/run/" + CLOUDFLARE_IMAGE_MODEL;
     const response = await fetch(endpoint, {
@@ -1697,6 +1701,7 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
       }
       const encoded = data.result?.image;
       if (typeof encoded === "string" && encoded.length) {
+        await recordAiUsage({ req, feature: "image-generation", provider: "cloudflare", model: CLOUDFLARE_IMAGE_MODEL, inputText: prompt, imageCost: true });
         return res.json({ kind: "image", url: "data:image/png;base64," + encoded, prompt: improvedPrompt, model: CLOUDFLARE_IMAGE_MODEL });
       }
       return res.status(502).json({ error: "Cloudflare returned JSON without an image. Please try again." });
@@ -1706,6 +1711,7 @@ app.post("/api/media/generate", requireAuth, noGuests, imageLimiter, async (req,
       return res.status(502).json({ error: "Cloudflare did not return image data. Please try again." });
     }
     const mime = contentType.split(";")[0].trim() || "image/png";
+    await recordAiUsage({ req, feature: "image-generation", provider: "cloudflare", model: CLOUDFLARE_IMAGE_MODEL, inputText: prompt, imageCost: true });
     return res.json({ kind: "image", url: "data:" + mime + ";base64," + body.toString("base64"), prompt: improvedPrompt, model: CLOUDFLARE_IMAGE_MODEL });
   } catch (error) {
     recordAdminDiagnostic(error?.name === "TimeoutError" ? "image_timeout" : "image_transport_error", error, null, CLOUDFLARE_IMAGE_MODEL);
