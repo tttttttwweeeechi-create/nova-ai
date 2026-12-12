@@ -402,7 +402,7 @@ body.light-theme .sub{color:#656d7b!important}
 </div>
 <div class="admin-section"><h3>System information</h3><div class="admin-info"><span>Administrator account</span><strong id="adminEmail">—</strong></div><div class="admin-info"><span>AI provider</span><strong id="adminProvider">—</strong></div><div class="admin-info"><span>Server uptime</span><strong id="adminUptime">—</strong></div></div>\n<div class="admin-section"><h3>Private AI diagnostics</h3><p class="admin-muted">Provider errors and service incidents are visible only in this administrator dashboard. Recent entries are temporary and clear when the server restarts.</p><div id="adminDiagnostics" class="admin-muted" aria-live="polite">No recent issues recorded.</div></div>
 <div class="admin-section"><h3>Configuration</h3><p class="admin-muted">API keys and secrets are never displayed here. Manage private environment variables securely in Render.</p><a class="admin-link" href="https://dashboard.render.com/" target="_blank" rel="noopener">Open Render environment settings ↗</a></div>
-<div class="admin-section"><h3>Admin access</h3><p class="admin-muted">This dashboard is protected by server-side administrator verification. Only the configured admin email can access these details. Google sign-in does not grant access to your Gmail inbox.</p></div>
+<div class="admin-section" id="adminManagementSection" hidden><h3>Admin management</h3><p class="admin-muted">Add verified Google email accounts as administrators. All admins receive free access. Only the owner can manage this list.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="newAdminEmail" type="email" autocomplete="email" placeholder="name@example.com" style="flex:1;min-width:180px;padding:11px;border:1px solid #39435e;border-radius:10px;background:#0b1120;color:#fff"><button class="admin-refresh" id="addAdminButton" type="button">Add admin</button></div><div id="adminManageStatus" class="admin-muted" aria-live="polite"></div><div id="adminList" class="admin-muted">Loading admin accounts…</div></div><div class="admin-section"><h3>Admin access</h3><p class="admin-muted">Administrator status is checked against the server database. Admin accounts are exempt from subscription charges. Google sign-in does not grant access to your Gmail inbox.</p></div>
 <div class="admin-foot" id="adminDetails">Loading administrator status…</div>
 </section><div class="messages" id="messages"></div></div><footer class="composewrap" id="composewrap"><div class="filechip" id="filechip"></div><form class="composer" id="form"><button type="button" class="attach plus-attach" id="attachMenuButton" aria-label="Add attachments" title="Add photos or files">＋</button><div class="attach-menu" id="attachMenu" hidden><div class="attach-menu-title">Add to your message</div><button type="button" id="attach" class="attach-option"><span>▧</span><span><strong>Photos</strong><small>Choose from gallery</small></span></button><button type="button" id="camera" class="attach-option"><span>📷</span><span><strong>Camera</strong><small>Take a picture</small></span></button><button type="button" id="documentAttach" class="attach-option"><span>📎</span><span><strong>Document</strong><small>Attach a text file</small></span></button><div class="attach-menu-divider"></div><button type="button" id="plusVoice" class="attach-option"><span>◉</span><span><strong>Voice</strong><small>Talk with KingA/S</small></span></button><button type="button" id="plusImage" class="attach-option"><span>✧</span><span><strong>Create image</strong><small>Generate an image</small></span></button><button type="button" id="plusVideo" class="attach-option"><span>▶</span><span><strong>Video</strong><small>Video tools</small></span></button><button type="button" id="plusBuilder" class="attach-option"><span>⌘</span><span><strong>Build a website or app</strong><small>Create files and preview a project</small></span></button><button type="button" id="plusData" class="attach-option"><span>▦</span><span><strong>Analyze a CSV file</strong><small>View data, filter rows, calculate statistics and chart it</small></span></button></div><input type="file" id="photos" hidden accept="image/*" multiple><input type="file" id="cameraInput" hidden accept="image/*" capture="environment"><input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.xml,.log"><textarea id="input" rows="1" placeholder="Message KingA/S..."></textarea><button class="send" id="send">↑</button></form><div class="fine">KingA/S can make mistakes. Check important information.</div></footer></section></div>
 <script>
@@ -630,6 +630,9 @@ async function loadAdmin(){
     $("#adminProvider").textContent=d.aiProvider||"Not configured";
     const seconds=Math.max(0,Math.floor(d.uptimeSeconds||0)),hours=Math.floor(seconds/3600),minutes=Math.floor((seconds%3600)/60);
     $("#adminUptime").textContent=hours+"h "+minutes+"m";
+    const manageSection=$("#adminManagementSection");
+    manageSection.hidden=d.adminRole!=="owner";
+    if(d.adminRole==="owner") await loadAdminAccounts();
     const diagnosticsResponse=await fetch("/api/admin/diagnostics",{cache:"no-store"});
     const diagnosticsData=await diagnosticsResponse.json();
     if(!diagnosticsResponse.ok)throw Error("Could not load private diagnostics.");
@@ -649,6 +652,53 @@ async function loadAdmin(){
     $("#adminDetails").textContent="System status updated successfully.";
   }catch(e){$("#adminDetails").textContent=e.message}
 }
+async function loadAdminAccounts(){
+  const list=$("#adminList"),status=$("#adminManageStatus");
+  if(!list)return;
+  list.textContent="Loading administrator accounts…";
+  try{
+    const response=await fetch("/api/admin/admins",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||"Could not load admin accounts.");
+    list.textContent="";
+    (data.admins||[]).forEach(admin=>{
+      const row=document.createElement("div");
+      row.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere";
+      const label=document.createElement("span");
+      label.textContent=admin.email+(admin.role==="owner"?" · OWNER":" · ADMIN · FREE");
+      row.append(label);
+      if(admin.role!=="owner"){
+        const remove=document.createElement("button");
+        remove.type="button";remove.className="admin-refresh";remove.textContent="Remove";
+        remove.onclick=async()=>{
+          if(!confirm("Remove admin access for "+admin.email+"?"))return;
+          remove.disabled=true;
+          try{
+            const r=await fetch("/api/admin/admins/"+encodeURIComponent(admin.email),{method:"DELETE"});
+            const d=await r.json();if(!r.ok)throw Error(d.error||"Could not remove admin.");
+            status.textContent="Admin access removed. Their next sign-in will use normal account access.";
+            await loadAdminAccounts();
+          }catch(error){status.textContent=error.message;remove.disabled=false}
+        };
+        row.append(remove);
+      }
+      list.append(row);
+    });
+  }catch(error){list.textContent=error.message}
+}
+$("#addAdminButton")?.addEventListener("click",async()=>{
+  const input=$("#newAdminEmail"),status=$("#adminManageStatus"),button=$("#addAdminButton");
+  const email=input.value.trim();
+  if(!email){status.textContent="Enter an email address first.";return}
+  button.disabled=true;status.textContent="Adding administrator…";
+  try{
+    const response=await fetch("/api/admin/admins",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});
+    const data=await response.json();if(!response.ok)throw Error(data.error||"Could not add administrator.");
+    input.value="";status.textContent=email+" added. They must sign in with that verified Google email. Admin access is free.";
+    await loadAdminAccounts();
+  }catch(error){status.textContent=error.message}
+  finally{button.disabled=false}
+});
 function openAdminDashboard(){
   setWorkspace("admin");closeDrawer();closeVoice();closeLibrary();$("#mediaPanel").hidden=true;$("#welcome").style.display="none";
   $("#adminPanel").hidden=false;document.querySelectorAll(".side-link").forEach(b=>b.classList.remove("active"));
