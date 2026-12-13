@@ -975,7 +975,8 @@ app.post("/api/auth/google", googleAuthLimiter, async (req, res) => {
     const data = { email, name: String(claims.name || email), picture: String(claims.picture || ""), role, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
     const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
     const token = payload + "." + sign(payload);
-    res.setHeader("Set-Cookie", COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800");
+    res.cookie(COOKIE_NAME, token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.set("Cache-Control", "no-store");
     res.json({ signedIn: true, user: { email, name: data.name, picture: data.picture, role } });
   } catch {
     res.status(502).json({ error: "Google sign-in could not be reached. Please try again." });
@@ -996,12 +997,13 @@ app.post("/api/auth/guest", (req, res, next) => {
   const data = { email, name: "Guest", picture: "", role: "guest", exp: Date.now() + 24 * 60 * 60 * 1000 };
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   const token = payload + "." + sign(payload);
-  res.setHeader("Set-Cookie", COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400");
+  res.cookie(COOKIE_NAME, token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 24 * 60 * 60 * 1000 });
   res.set("Cache-Control", "no-store");
   res.json({ signedIn: true, user: { email, name: data.name, picture: "", role: "guest" } });
 });
 app.post("/api/logout", (_req, res) => {
-  res.setHeader("Set-Cookie", COOKIE_NAME + "=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+  res.clearCookie(COOKIE_NAME, { httpOnly: true, secure: true, sameSite: "lax", path: "/" });
+  res.set("Cache-Control", "no-store");
   res.json({ signedIn: false });
 });
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
