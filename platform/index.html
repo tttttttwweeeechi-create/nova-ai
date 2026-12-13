@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10131d">
+<title>Nova Control — Platform</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e16;--panel:#121725;--panel2:#171e2e;--line:#273149;--muted:#9ba8bf;--text:#eef3ff;--blue:#82aaff;--green:#6ed6a1;--amber:#f1c477}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#1b2b49 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:inherit}.shell{display:grid;grid-template-columns:245px 1fr;min-height:100vh}.side{border-right:1px solid var(--line);padding:26px 18px;background:#0d111bdc}.brand{display:flex;gap:12px;align-items:center;font-weight:750;font-size:18px;letter-spacing:.2px;padding:4px 8px 30px}.mark{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,#8bb5ff,#7b69e9);display:grid;place-items:center;color:#10131d;font-weight:900}.navlabel{color:#74829b;text-transform:uppercase;font-size:10px;letter-spacing:1.5px;padding:8px 10px}.navitem{padding:11px 12px;border-radius:10px;color:#b8c4d9;margin:3px 0}.navitem.active{background:#1b2942;color:#fff}.sidefoot{position:absolute;bottom:20px;color:#73819a;font-size:12px;padding:0 10px}.main{padding:34px clamp(20px,5vw,64px);max-width:1400px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;gap:18px;align-items:center;margin-bottom:34px}.eyebrow{color:var(--blue);font-size:12px;text-transform:uppercase;letter-spacing:1.6px;font-weight:700}.title{font-size:clamp(26px,4vw,36px);margin:7px 0 5px;letter-spacing:-1px}.sub{color:var(--muted);margin:0}.pill{border:1px solid #4a3c27;background:#2a2116;color:var(--amber);padding:8px 12px;border-radius:30px;font-size:12px;white-space:nowrap}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.card{background:linear-gradient(145deg,#171f30,#111725);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.metric-label{color:var(--muted);font-size:13px}.metric{font-size:25px;font-weight:700;margin:8px 0 3px}.hint{color:#8290a8;font-size:12px}.section{margin-top:26px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.sectionhead h2{font-size:17px;margin:0}.service{display:flex;justify-content:space-between;gap:18px;align-items:center}.service-name{font-size:18px;font-weight:700}.service-meta{color:var(--muted);font-size:13px;margin-top:4px;overflow-wrap:anywhere}.status{display:inline-flex;align-items:center;gap:8px;color:var(--amber);font-size:12px}.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 12px #f1c47755}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid #405174;background:#1b2942;color:#edf3ff;padding:10px 14px;border-radius:10px;font-weight:650;font-size:13px}.btn.secondary{background:#141b29;border-color:var(--line);color:#c3cee1}.notice{border:1px solid #51442b;background:#241f17;color:#ddc99f;padding:14px 16px;border-radius:12px;font-size:13px}.timeline{display:grid;gap:0}.event{display:flex;gap:13px;padding:14px 0;border-bottom:1px solid #222c40}.event:last-child{border:0}.eventicon{width:30px;height:30px;border-radius:9px;background:#1b2942;display:grid;place-items:center;color:var(--blue);flex:none}.event strong{display:block;font-size:13px}.event span{color:var(--muted);font-size:12px}.foot{color:#71809a;font-size:12px;margin-top:28px}
+@media(max-width:850px){.shell{grid-template-columns:1fr}.side{position:static;border-right:0;border-bottom:1px solid var(--line);padding:14px 18px}.brand{padding:0}.navlabel,.navitem,.sidefoot{display:none}.main{padding:25px 17px}.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.service{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+<div class="brand"><div class="mark">N</div><span>Nova Control</span></div>
+<div class="navlabel">Workspace</div><div class="navitem active">Overview</div><div class="navitem">Deployments</div><div class="navitem">Services</div><div class="navitem">Logs</div><div class="navitem">Settings</div>
+<div class="sidefoot">Private control panel · Preview</div>
+</aside>
+<main class="main">
+<header class="top"><div><div class="eyebrow">Workspace / Overview</div><h1 class="title">Your platform at a glance</h1><p class="sub">A private operations console for the KingA/S service.</p></div><div class="pill">Preview · monitoring not connected</div></header>
+<div class="grid">
+<section class="card"><div class="metric-label">Services</div><div class="metric">1</div><div class="hint">KingA/S production service</div></section>
+<section class="card"><div class="metric-label">Deployment provider</div><div class="metric">Render</div><div class="hint">Current host remains unchanged</div></section>
+<section class="card"><div class="metric-label">Control API</div><div class="metric">Not connected</div><div class="hint">No credentials stored in this page</div></section>
+</div>
+<section class="section card">
+<div class="sectionhead"><h2>Production service</h2><span class="status"><i class="dot"></i> Live status not verified</span></div>
+<div class="service"><div><div class="service-name">KingA/S · nova-ai</div><div class="service-meta">nova-ai-5dms.onrender.com</div><div class="service-meta">Repository: tttttttwweeeechi-create/nova-ai · Branch: main</div></div></div>
+<div class="actions"><a class="btn" href="https://dashboard.render.com/web/srv-dcdv5ldbedkc73ahvs2g" target="_blank" rel="noopener noreferrer">Open Render service</a><a class="btn secondary" href="https://nova-ai-5dms.onrender.com/health" target="_blank" rel="noopener noreferrer">Check health endpoint</a></div>
+</section>
+<section class="section">
+<div class="sectionhead"><h2>Recent activity</h2><span class="hint">Last known deployment snapshot</span></div>
+<div class="card timeline">
+<div class="event"><div class="eventicon">↗</div><div><strong>Application process started</strong><span>Render logs reported “KingA/S running on port 10000”. This alone does not confirm a completed deployment.</span></div></div>
+<div class="event"><div class="eventicon">✓</div><div><strong>Automated tests reached test 55</strong><span>All 55 test outputs appeared in the build logs; final provider status still needs verification.</span></div></div>
+<div class="event"><div class="eventicon">◷</div><div><strong>Independent control plane planned</strong><span>Live deployment polling, secure server-side provider credentials and log streaming are not connected yet.</span></div></div>
+</div>
+</section>
+<section class="section notice"><strong>Safety note:</strong> This is the first UI-only preview. It does not trigger deployments, change environment variables, or control production. The existing Render service and URL are untouched. A secure backend connection is required before live controls can be enabled.</section>
+<p class="foot">Nova Control · Built as a separate preview branch so the production main branch is not changed.</p>
+</main></div>
+</body></html>
