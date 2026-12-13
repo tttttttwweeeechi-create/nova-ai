@@ -20,7 +20,7 @@ Hugging Face Spaces' free static hosting is suitable for a static interface, not
 
 ## Free database candidate
 
-Neon currently documents a Free Postgres plan with 1 GB storage per project, 100 compute-hours per month, 5 GB public transfer, and scale-to-zero after five minutes of inactivity (up to 2 compute units when active). This is a reasonable candidate for NOVA's small explicit-memory store, but it is still a prototype-tier service: expect cold starts, verify current retention/backup terms, and never store secrets or highly sensitive information. Do not add a payment method or enable paid usage. Source: https://neon.com/docs/introduction/prod-vs-dev
+Neon currently documents a Free Postgres plan with 1 GB storage per project, 100 compute-hours per month, 5 GB public transfer, and scale-to-zero after five minutes of inactivity (up to 2 compute units when active). This is a reasonable candidate for NOVA's small explicit-memory store, but it is still a prototype-tier service: expect cold starts, verify current retention/backup terms, and never store secrets or highly sensitive information. Do not add a payment method or enable paid usage. Source: https://github.com/neondatabase/website/blob/main/content/faqs/free-plan-limits-and-quotas.md
 
 Render Free Postgres is not a suitable permanent memory store because its free databases expire after 30 days. Source: https://render.com/docs/free
 
