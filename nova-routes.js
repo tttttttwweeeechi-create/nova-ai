@@ -5,7 +5,7 @@ import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memor
 import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
-import { saveNovaResearchKnowledge, listNovaResearchKnowledge, deleteNovaResearchKnowledge } from "./nova-knowledge.js";
+import { saveNovaResearchKnowledge, listNovaResearchKnowledge, deleteNovaResearchKnowledge, rankNovaResearchKnowledge } from "./nova-knowledge.js";
 
 export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithNovaProvider = null, killSwitch = null }) {
   const router = express.Router();
@@ -275,14 +275,16 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
           // Chat remains available if the optional memory database is temporarily offline.
         }
         try {
-          knowledgeEntries = await listNovaResearchKnowledge(pool, req.user.email, 10);
+          knowledgeEntries = await listNovaResearchKnowledge(pool, req.user.email, 20);
         } catch {
           // Saved research is optional; a database issue must not block chat.
         }
       }
-      const savedResearchContext = knowledgeEntries.map((entry, index) =>
+      const latestUserMessage = [...messages].reverse().find(message => message.role === "user")?.content || "";
+      const relevantKnowledge = rankNovaResearchKnowledge(knowledgeEntries, latestUserMessage, 5);
+      const savedResearchContext = relevantKnowledge.map((entry, index) =>
         "Saved research " + (index + 1) + ": " + String(entry.query || "").slice(0, 300) +
-        "\\n" + String(entry.context || "").slice(0, 5000)
+        "\\n" + String(entry.context || "").slice(0, 3500)
       ).join("\\n\\n");
       const combinedResearchContext = [researchContext, savedResearchContext].filter(Boolean).join("\\n\\n");
       const profile = createNovaProfile();
