@@ -318,13 +318,15 @@ export function diversifySearchResults(items) {
   }
   const output = [];
   const providers = [...groups.keys()];
-  let index = 0;
-  while (providers.some(provider => groups.get(provider).length > 0)) {
+  const maxLength = Math.max(
+    0,
+    ...Array.from(groups.values(), group => group.length)
+  );
+  for (let index = 0; index < maxLength; index++) {
     for (const provider of providers) {
       const item = groups.get(provider)[index];
       if (item) output.push(item);
     }
-    index++;
   }
   // Keep the first result from each publisher ahead of repeat coverage.
   const seenHosts = new Set();
