@@ -1,10 +1,12 @@
 import express from "express";
+import dotenv from "dotenv";
 import crypto from "node:crypto";
 import pg from "pg";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNovaRouter } from "./nova-routes.js";
 
+dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
 const accessToken = String(process.env.NOVA_ACCESS_TOKEN || "");
