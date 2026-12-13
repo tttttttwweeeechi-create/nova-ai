@@ -10,6 +10,8 @@ test("NOVA browser script parses and includes bounded research and explicit hand
   new vm.Script(scripts[0][1]);
   assert.match(html, /id="researchForm"/);
   assert.match(html, /id="handoff"/);
+  assert.match(html, /Delete this saved memory/);
+  assert.match(html, /pendingResearchContext/);
   assert.match(html, /sessionStorage\.setItem\("nova_access_token"/);
   assert.match(html, /textContent=/);
 });
