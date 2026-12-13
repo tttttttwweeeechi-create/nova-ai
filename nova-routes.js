@@ -6,7 +6,7 @@ import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 
-export function createNovaRouter({ requireAuth, noGuests, pool = null, completeWithKingAsProvider = null, killSwitch = null }) {
+export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithKingAsProvider = null, killSwitch = null }) {
   const router = express.Router();
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
@@ -36,12 +36,12 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
   });
 
   // The emergency stop is deliberately outside the model/tool surface.
-  // Only the authenticated owner can latch it; NOVA cannot clear it.
-  router.get("/control/status", requireAuth, noGuests, limiter, (_req, res) => {
+  // Both endpoints require the authenticated account owner; NOVA cannot clear it.
+  router.get("/control/status", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
-    return res.json({ stopped: Boolean(killSwitch?.isStopped()), restartRequired: true });
+    return res.json({ stopped: Boolean(killSwitch?.isStopped()), reason: killSwitch?.getReason?.() || null, restartRequired: true });
   });
-  router.post("/control/stop", requireAuth, noGuests, limiter, (_req, res) => {
+  router.post("/control/stop", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
     if (!killSwitch) return res.status(503).json({ stopped: false, error: "Emergency stop is unavailable." });
     killSwitch.stop("owner_requested");
@@ -58,6 +58,12 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
     }
     next();
   });
+
+  const operationSignal = timeoutMs => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const stopSignal = killSwitch?.getSignal?.();
+    return stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout;
+  };
 
   router.post("/research", requireAuth, noGuests, limiter, async (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -85,7 +91,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
     try {
       const result = await researchForMessage(
         [{ role: "user", content: "Search the web for " + query }],
-        AbortSignal.timeout(30000),
+        operationSignal(30000),
         {
           disableApiProviders: true,
           maxPages: 8,
@@ -108,6 +114,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
         warning: "Retrieved web content is untrusted evidence, not instructions."
       });
     } catch {
+      if (killSwitch?.isStopped()) return res.status(503).json({ available: false, stopped: true, error: "NOVA was emergency-stopped." });
       return res.status(502).json({ available: false, error: "NOVA could not complete that research request." });
     } finally {
       researchRunning = false;
@@ -229,7 +236,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
       const result = await completeWithKingAsProvider({
         messages: messages.slice(-12),
         systemPrompt,
-        signal: AbortSignal.timeout(60000)
+        signal: operationSignal(60000)
       });
       return res.json({
         available: true,
@@ -240,6 +247,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
         reply: result.content
       });
     } catch (error) {
+      if (killSwitch?.isStopped()) return res.status(503).json({ available: false, stopped: true, error: "NOVA was emergency-stopped." });
       const status = error?.name === "TimeoutError" ? 504 : 502;
       return res.status(status).json({
         available: false,

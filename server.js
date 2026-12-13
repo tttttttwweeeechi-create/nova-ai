@@ -23,10 +23,12 @@ import { estimateTokenCount, normalizeProviderUsage, buildUsageRecord } from "./
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
 import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
+import { createNovaKillSwitch } from "./nova-kill-switch.js";
 
 dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
+const novaKillSwitch = createNovaKillSwitch({ initiallyStopped: process.env.NOVA_KILL_SWITCH === "true" });
 app.use("/api/chat", express.json({ limit: "16mb" }));
 app.use(express.json({ limit: "300kb" }));
 app.get("/kingas-social-preview.png", async (_req, res) => {
@@ -736,7 +738,14 @@ const learningPool = process.env.DATABASE_URL ? new Pool({
   connectionTimeoutMillis: 8000
 }) : null;
 // Keep shared-provider inference disabled by default: model calls may consume the existing account quota. Enable only after reviewing provider costs.
-app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool, completeWithKingAsProvider: process.env.NOVA_CHAT_ENABLED === "true" ? completeNovaWithKingAsProvider : null }));
+app.use("/api/nova", createNovaRouter({
+  requireAuth,
+  requireOwner,
+  noGuests,
+  pool: novaPool,
+  completeWithKingAsProvider: process.env.NOVA_CHAT_ENABLED === "true" ? completeNovaWithKingAsProvider : null,
+  killSwitch: novaKillSwitch
+}));
 let learningSchemaPromise = null;
 async function ensureLearningSchema() {
   if (!learningPool) throw new Error("Persistent learning storage is not connected.");
