@@ -616,7 +616,12 @@ async function loadGoogleConfig(){
   console.warn("KingA/S Google configuration failed:",error);
  }
 }
+let guestSessionTask=null;
+let guestChosen=false;
 async function continueAsGuest(){
+ if(guestSessionTask)return guestSessionTask;
+ guestChosen=true;
+ const task=(async()=>{
  const button=$("#guestButton");
  button.disabled=true;button.textContent="Starting guest session…";
  try{
@@ -629,7 +634,11 @@ async function continueAsGuest(){
   $("#loginStatus").textContent=error.name==="TimeoutError"?"KingA/S is taking longer to wake up. Please tap Continue as guest to retry.":(error.message||"Could not start guest session. Please retry.");
   button.disabled=false;button.textContent="Continue as guest";
   console.warn("KingA/S guest session failed:",error);
+  guestSessionTask=null;
  }
+ })();
+ guestSessionTask=task;
+ return task;
 }
 $("#guestButton").onclick=continueAsGuest;
 async function initAuth(){
@@ -639,14 +648,14 @@ async function initAuth(){
  const googleTask=loadGoogleConfig();
  let me=null;
  try{
-  const response=await fetchWithTimeout("/api/me",{cache:"no-store",credentials:"same-origin"},90000);
+  const response=await fetchWithTimeout("/api/me",{cache:"no-store",credentials:"same-origin"},12000);
   if(!response.ok)throw Error("Session check failed (HTTP "+response.status+").");
   me=await response.json();
  }catch(error){
   status.textContent="Connecting to KingA/S…";
   console.warn("KingA/S session check failed:",error);
  }
- if(me?.signedIn&&me.user){
+ if(me?.signedIn&&me.user&&!guestChosen){
   showAccount(me.user);
  }else{
   status.textContent="Opening your guest chat…";
@@ -794,7 +803,7 @@ $("#plusImage").onclick=()=>{$("#attachMenu").hidden=true;$("#settingsMenu").hid
 $("#plusVideo").onclick=()=>{$("#attachMenu").hidden=true;$("#settingsMenu").hidden=true;closeVoice();openMedia("video");};
 $("#adminNav").onclick=openAdminDashboard;
 $("#adminRefresh").onclick=loadAdmin;
-$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active");$("#guestButton").hidden=false;$("#guestButton").disabled=false;$("#guestButton").textContent="Continue as guest";};
+$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});guestSessionTask=null;guestChosen=false;$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active");$("#guestButton").hidden=false;$("#guestButton").disabled=false;$("#guestButton").textContent="Continue as guest";};
 
 let mediaKind="image",mediaBusy=false,voiceMode=false,recognition=null,voiceActive=false;
 async function openMedia(kind){
