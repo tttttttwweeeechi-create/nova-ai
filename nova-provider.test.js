@@ -8,25 +8,37 @@ const config = {
   endpoint: "https://provider.example/v1/chat/completions"
 };
 
-test("provider stays unavailable until all server-side settings exist", () => {
+test("self-hosted provider can be configured without an external API key", () => {
   assert.equal(getNovaProviderConfig({}), null);
-  assert.equal(getNovaProviderConfig({ NOVA_AI_API_KEY: "key", NOVA_AI_MODEL: "model" }), null);
+  const local = getNovaProviderConfig({
+    NOVA_AI_PROVIDER: "self-hosted",
+    NOVA_AI_MODEL: "qwen3:4b",
+    NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  });
+  assert.equal(local.provider, "self-hosted");
+  assert.equal(local.apiKey, "");
+  assert.equal(local.endpoint, "http://ollama.internal:11434/v1/chat/completions");
 });
 
-test("provider config accepts HTTPS and rejects unsafe URLs", () => {
+test("provider config accepts HTTPS and rejects unsafe or unapproved HTTP URLs", () => {
   const valid = getNovaProviderConfig({
+    NOVA_AI_PROVIDER: "openai-compatible",
     NOVA_AI_API_KEY: "key",
     NOVA_AI_MODEL: "model",
     NOVA_AI_BASE_URL: "https://provider.example/v1/"
   });
   assert.equal(valid.endpoint, "https://provider.example/v1/chat/completions");
   assert.equal(getNovaProviderConfig({
-    NOVA_AI_API_KEY: "key", NOVA_AI_MODEL: "model",
-    NOVA_AI_BASE_URL: "http://provider.example/v1"
+    NOVA_AI_PROVIDER: "openai-compatible", NOVA_AI_API_KEY: "key",
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://provider.example/v1"
   }), null);
   assert.equal(getNovaProviderConfig({
     NOVA_AI_API_KEY: "key", NOVA_AI_MODEL: "model",
     NOVA_AI_BASE_URL: "https://user:pass@provider.example/v1"
+  }), null);
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://localhost:11434/v1"
   }), null);
 });
 
@@ -54,6 +66,24 @@ test("sends NOVA identity and messages to its independent provider", async () =>
   assert.equal(result.content, "I will investigate independently.");
   assert.equal(result.usage.total_tokens, 18);
   assert.equal(JSON.stringify(result).includes("test-secret"), false);
+});
+
+test("does not send an Authorization header to a private self-hosted runtime by default", async () => {
+  const local = getNovaProviderConfig({
+    NOVA_AI_MODEL: "qwen3:4b",
+    NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  });
+  let headers;
+  await requestNovaCompletion({
+    config: local,
+    messages: [{ role: "user", content: "Hello NOVA" }],
+    fetchImpl: async (_url, options) => {
+      headers = options.headers;
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "Ready." } }] }) };
+    }
+  });
+  assert.equal(Object.hasOwn(headers, "Authorization"), false);
 });
 
 test("returns a safe unavailable result when no provider is configured", async () => {
