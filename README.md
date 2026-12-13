@@ -25,6 +25,7 @@ Configure these variables privately on the separate NOVA deployment:
 - `NOVA_AI_ALLOW_PRIVATE_HTTP=true`: only when connecting over a trusted private network
 - `NOVA_AI_PRIVATE_HOST_ALLOWLIST`: exact comma-separated private service hostnames, required for `.internal`, `.local`, or single-label hosts
 - `NOVA_AI_API_KEY`: optional for private Ollama; required for `openai-compatible` mode
+- `NOVA_AI_EXTERNAL_DATA_APPROVED=true`: required for external hosted providers, only after reviewing their data handling and terms
 
 The model host must be reachable from the NOVA application server. A localhost URL on one machine cannot be reached from a different hosting service. Do not expose an unauthenticated model endpoint to the public internet.
 
