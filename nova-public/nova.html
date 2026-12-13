@@ -82,6 +82,7 @@
     const statusEl=document.getElementById("status");
     const history=[];
     let lastAssistantReply="";
+    let pendingResearchContext="";
     function addBubble(text,kind="assistant"){
       const el=document.createElement("div");
       el.className=kind==="system"?"system":"bubble "+kind;
@@ -105,8 +106,8 @@
       send.disabled=true;statusEl.textContent="Thinking…";
       const pending=addBubble("NOVA is thinking…","system");
       try{
-        const result=await api("/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-12)})});
-        pending.remove();history.push({role:"assistant",content:result.reply});lastAssistantReply=result.reply;addBubble(result.reply,"assistant");
+        const result=await api("/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-12),researchContext:pendingResearchContext})});
+        pending.remove();pendingResearchContext="";history.push({role:"assistant",content:result.reply});lastAssistantReply=result.reply;addBubble(result.reply,"assistant");
         document.getElementById("handoff").disabled=false;
         statusEl.textContent=result.memoryAvailable?"Memory connected":"Chat ready";
       }catch(error){
