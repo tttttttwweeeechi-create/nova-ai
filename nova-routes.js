@@ -6,6 +6,7 @@ import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 import { saveNovaResearchKnowledge, listNovaResearchKnowledge, deleteNovaResearchKnowledge, rankNovaResearchKnowledge } from "./nova-knowledge.js";
+import { createNovaResearchWatch, listNovaResearchWatches, deleteNovaResearchWatch } from "./nova-watches.js";
 
 export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithNovaProvider = null, killSwitch = null }) {
   const router = express.Router();
@@ -65,6 +66,42 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
     const stopSignal = killSwitch?.getSignal?.();
     return stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout;
   };
+
+  router.get("/research/watches", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA research scheduling is not connected." });
+    try {
+      const watches = await listNovaResearchWatches(pool, req.user.email);
+      return res.json({ available: true, watches });
+    } catch {
+      return res.status(503).json({ available: false, error: "NOVA research watches are temporarily unavailable." });
+    }
+  });
+
+  router.post("/research/watches", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA research scheduling is not connected." });
+    try {
+      const watch = await createNovaResearchWatch(pool, req.user.email, req.body || {});
+      return res.status(201).json({ created: true, watch });
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ error: error.message });
+      if (error instanceof RangeError) return res.status(409).json({ error: error.message });
+      return res.status(503).json({ error: "NOVA could not create that research watch." });
+    }
+  });
+
+  router.delete("/research/watches/:id", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA research scheduling is not connected." });
+    try {
+      const deleted = await deleteNovaResearchWatch(pool, req.user.email, req.params.id);
+      return res.json({ deleted });
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ error: error.message });
+      return res.status(503).json({ error: "NOVA could not delete that research watch." });
+    }
+  });
 
   router.post("/research", requireAuth, noGuests, limiter, async (req, res) => {
     res.set("Cache-Control", "no-store");
