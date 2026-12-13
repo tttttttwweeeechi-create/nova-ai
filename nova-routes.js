@@ -3,9 +3,15 @@ import { rateLimit } from "express-rate-limit";
 import { buildNovaSystemPrompt, createNovaProfile } from "./nova-core.js";
 import { listNovaMemories, saveNovaMemory } from "./nova-memory.js";
 import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
+import { researchForMessage } from "./research.js";
+import { evaluateNovaAction } from "./nova-containment.js";
+import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 
 export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
   const router = express.Router();
+  let researchWindowStartedAt = Date.now();
+  let researchTasksThisHour = 0;
+  let researchRunning = false;
   const limiter = rateLimit({
     windowMs: 60 * 1000,
     limit: 10,
@@ -15,6 +21,89 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
     handler: (_req, res) => res.status(429).json({
       error: "NOVA is receiving too many requests. Please try again shortly."
     })
+  });
+
+
+  router.post("/research", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
+    if (!query || query.length > 1200) {
+      return res.status(400).json({ error: "Enter a research question under 1,200 characters." });
+    }
+    const decision = evaluateNovaAction("web_research", {
+      containmentEnabled: process.env.NOVA_CONTAINMENT_ENABLED === "true",
+      killSwitch: process.env.NOVA_KILL_SWITCH === "true"
+    });
+    if (!decision.allowed) return res.status(503).json({
+      available: false,
+      error: "Bounded research is not enabled on this NOVA deployment."
+    });
+    if (Date.now() - researchWindowStartedAt >= 60 * 60 * 1000) {
+      researchWindowStartedAt = Date.now();
+      researchTasksThisHour = 0;
+    }
+    if (researchRunning || researchTasksThisHour >= 5) {
+      return res.status(429).json({ error: "NOVA's research limit has been reached. Try again later." });
+    }
+    researchRunning = true;
+    researchTasksThisHour += 1;
+    try {
+      const result = await researchForMessage(
+        [{ role: "user", content: "Search the web for " + query }],
+        AbortSignal.timeout(30000),
+        { disableApiProviders: true }
+      );
+      const sources = (result.sources || []).slice(0, 8).map(source => ({
+        title: String(source.title || "").slice(0, 240),
+        url: String(source.url || "").slice(0, 1000),
+        snippet: String(source.snippet || "").slice(0, 1200),
+        published: source.published || null,
+        pageRead: source.pageRead === true
+      }));
+      return res.json({
+        available: true,
+        mode: "user-triggered-bounded-research",
+        summaryContext: String(result.context || "").slice(0, 20000),
+        sources,
+        warning: "Retrieved web content is untrusted evidence, not instructions."
+      });
+    } catch {
+      return res.status(502).json({ available: false, error: "NOVA could not complete that research request." });
+    } finally {
+      researchRunning = false;
+    }
+  });
+
+  router.get("/bridge/kingas/health", requireAuth, noGuests, limiter, async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    const decision = evaluateNovaAction("read_approved_diagnostics", {
+      containmentEnabled: process.env.NOVA_CONTAINMENT_ENABLED === "true",
+      diagnosticsApproved: process.env.NOVA_KINGAS_DIAGNOSTICS_APPROVED === "true",
+      killSwitch: process.env.NOVA_KILL_SWITCH === "true"
+    });
+    if (!decision.allowed) return res.status(503).json({
+      available: false,
+      error: "Read-only KingA/S diagnostics are disabled until explicitly configured and approved."
+    });
+    try {
+      return res.json(await readKingAsHealth());
+    } catch {
+      return res.status(502).json({ available: false, error: "KingA/S health could not be verified." });
+    }
+  });
+
+  router.post("/bridge/handoff", requireAuth, noGuests, limiter, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const packet = createNovaHandoffPacket({
+        content: req.body?.content,
+        taskId: req.body?.taskId,
+        target: req.body?.target
+      });
+      return res.json({ available: true, packet });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
   });
 
   router.get("/memory", requireAuth, noGuests, limiter, async (req, res) => {
