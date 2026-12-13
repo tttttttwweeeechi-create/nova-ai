@@ -48,3 +48,27 @@ test("handoff packet is bounded, typed, and honestly marked as manual export", (
   assert.throws(() => createNovaHandoffPacket({ content: "" }), /between 1 and 6,000/);
   assert.throws(() => createNovaHandoffPacket({ content: "x", target: "production" }), /supported handoff/);
 });
+
+test("KingA/S bridge rejects mixed public and private DNS answers", async () => {
+  await assert.rejects(readKingAsHealth({
+    env: {
+      NOVA_KINGAS_HEALTH_URL: "https://kingas.example/health",
+      NOVA_KINGAS_HEALTH_HOST: "kingas.example"
+    },
+    lookupImpl: async () => [
+      { address: "93.184.216.34", family: 4 },
+      { address: "10.0.0.8", family: 4 }
+    ]
+  }), /public IP addresses/);
+});
+
+test("KingA/S bridge never follows redirects", async () => {
+  await assert.rejects(readKingAsHealth({
+    env: {
+      NOVA_KINGAS_HEALTH_URL: "https://kingas.example/health",
+      NOVA_KINGAS_HEALTH_HOST: "kingas.example"
+    },
+    lookupImpl: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async () => ({ status: 302, body: "", headers: { location: "https://other.example/health" } })
+  }), /HTTP 302/);
+});
