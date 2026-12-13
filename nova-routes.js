@@ -41,7 +41,7 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
   // Both endpoints require the authenticated account owner; NOVA cannot clear it.
   router.get("/control/status", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
-    return res.json({ stopped: Boolean(killSwitch?.isStopped()), reason: killSwitch?.getReason?.() || null, restartRequired: true });
+    return res.json({ stopped: Boolean(killSwitch?.isStopped()), reason: killSwitch?.getReason?.() || null, restartRequired: true, backgroundResearchEnabled: Boolean(pool) && process.env.NOVA_CONTAINMENT_ENABLED === "true" && process.env.NOVA_BACKGROUND_RESEARCH_ENABLED === "true" });
   });
   router.post("/control/stop", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
