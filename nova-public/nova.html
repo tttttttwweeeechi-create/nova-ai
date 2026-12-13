@@ -61,6 +61,16 @@
       <div id="researchResults" class="entry" style="margin-top:10px;display:none"></div>
     </section>
     <section class="panel memory">
+      <div class="toolbar"><h2>Scheduled research</h2><button class="secondary" id="refreshWatches" type="button">Refresh</button></div>
+      <p class="hint" id="watchStatus">Add topics for NOVA to monitor. Research runs only when the background scheduler is enabled and the app process is awake; a free hosting service may sleep, so this is not guaranteed continuous monitoring.</p>
+      <form id="watchForm" class="memory-grid" style="margin-top:12px">
+        <input id="watchQuery" maxlength="1200" placeholder="Topic NOVA should monitor" required>
+        <input id="watchInterval" type="number" min="6" max="168" step="1" value="24" aria-label="Hours between research runs" required>
+        <button id="watchAdd" type="submit">Add watch</button>
+      </form>
+      <div id="watchEntries" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
+    </section>
+    <section class="panel memory">
       <div class="toolbar"><h2>Research library</h2><button class="secondary" id="refreshKnowledge" type="button">Refresh</button></div>
       <p class="hint">When a separate NOVA database is connected, completed research is saved here as sourced evidence for future answers. You can delete any saved research entry.</p>
       <div id="knowledgeEntries" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
@@ -113,7 +123,7 @@
         await api("/control/stop",{method:"POST",body:JSON.stringify({})});
         stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
         button.textContent="STOPPED";
-        document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(control=>control.disabled=true);
+        document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#watchForm button,#handoff").forEach(control=>control.disabled=true);
         statusEl.textContent="Emergency stop active";
         addBubble("Owner emergency stop activated. NOVA capabilities are now blocked.","system");
         return true;
@@ -165,6 +175,50 @@
         }
       }catch(error){saved.textContent=error.status===401?"Please sign in to KingA/S first.":error.message}
     }
+    async function loadWatches(){
+      const container=document.getElementById("watchEntries");
+      const status=document.getElementById("watchStatus");
+      container.textContent="Loading…";
+      try{
+        const control=await api("/control/status");
+        status.textContent=control.backgroundResearchEnabled
+          ?"Background research is enabled. Watches run within strict limits while this app process is awake."
+          :"Watches can be saved, but background research is currently off. It requires a separate NOVA database and explicit scheduler enablement.";
+        const result=await api("/research/watches");
+        container.textContent="";
+        if(!result.watches.length){container.textContent="No scheduled topics yet.";return}
+        for(const item of result.watches){
+          const row=document.createElement("div");row.className="entry memory-row";
+          const details=document.createElement("span");
+          details.textContent=item.query+" · every "+item.intervalHours+"h · next run "+new Date(item.nextRunAt).toLocaleString();
+          const remove=document.createElement("button");remove.type="button";remove.textContent="Remove";
+          remove.addEventListener("click",async()=>{
+            if(!confirm("Remove this scheduled research topic?"))return;
+            remove.disabled=true;
+            try{await api("/research/watches/"+encodeURIComponent(item.id),{method:"DELETE"});await loadWatches();}
+            catch(error){remove.disabled=false;details.textContent+=" (Remove failed: "+error.message+")";}
+          });
+          row.append(details,remove);container.appendChild(row);
+        }
+      }catch(error){
+        container.textContent=error.status===401?"Sign in to KingA/S to manage research watches.":error.message;
+      }
+    }
+    document.getElementById("watchForm").addEventListener("submit",async event=>{
+      event.preventDefault();
+      const query=document.getElementById("watchQuery").value.trim();
+      const intervalHours=Number(document.getElementById("watchInterval").value);
+      const button=document.getElementById("watchAdd");
+      if(!query||button.disabled)return;
+      button.disabled=true;
+      try{
+        await api("/research/watches",{method:"POST",body:JSON.stringify({query,intervalHours})});
+        document.getElementById("watchQuery").value="";
+        addBubble("Scheduled research topic saved. It will run only when the background scheduler is enabled.","system");
+        await loadWatches();
+      }catch(error){addBubble(error.status===401?"Sign in to KingA/S first.":error.message,"system")}
+      finally{button.disabled=false}
+    });
     async function loadKnowledge(){
       const container=document.getElementById("knowledgeEntries");
       container.textContent="Loading…";
@@ -255,7 +309,7 @@
           stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
           stopButton.disabled=true;
           stopButton.textContent="STOPPED";
-          document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(button=>button.disabled=true);
+          document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#watchForm button,#handoff").forEach(button=>button.disabled=true);
           statusEl.textContent="Emergency stop active";
         }else{
           stopStatus.textContent="System active. This control is restricted to the account owner.";
@@ -267,8 +321,10 @@
     document.getElementById("emergencyStop").addEventListener("click",()=>activateEmergencyStop(true));
     document.getElementById("refresh").addEventListener("click",loadMemory);
     document.getElementById("refreshKnowledge").addEventListener("click",loadKnowledge);
+    document.getElementById("refreshWatches").addEventListener("click",loadWatches);
     loadMemory();
     loadKnowledge();
+    loadWatches();
     refreshEmergencyStatus();
   </script>
 </body>

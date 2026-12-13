@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --check server.js && node --check nova-server.js && node --check nova-knowledge.js && node --check scripts/evaluate-nova.js && node --test --test-force-exit",
+    "test": "node --check server.js && node --check nova-server.js && node --check nova-knowledge.js && node --check nova-watches.js && node --check nova-research-scheduler.js && node --check scripts/evaluate-nova.js && node --test --test-force-exit",
     "start:nova": "node nova-server.js",
     "evaluate:nova": "NOVA_RUN_LIVE_EVAL=true node scripts/evaluate-nova.js"
   },
