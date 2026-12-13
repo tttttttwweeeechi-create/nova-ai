@@ -454,6 +454,14 @@ body,.app{height:var(--kingas-visible-height,100dvh)!important;min-height:0}
   try{return await fetch(url,{...options,credentials:"same-origin",cache:"no-store",signal:controller.signal})}
   finally{clearTimeout(timer)}
  };
+ const confirmSession=async(expectedRoles)=>{
+  const r=await request("/api/me",{},10000);
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||!d.signedIn||!d.user||!expectedRoles.includes(d.user.role)){
+   throw Error("Your account was accepted, but KingA/S could not confirm the saved session. Please try again.");
+  }
+  return d.user;
+ };
  const enter=async()=>{
   if(busy)return;
   busy=true;
@@ -463,7 +471,9 @@ body,.app{height:var(--kingas-visible-height,100dvh)!important;min-height:0}
    const r=await request("/api/auth/guest",{method:"POST"});
    const d=await r.json().catch(()=>({}));
    if(!r.ok||!d.user||d.user.role!=="guest")throw Error(d.error||"Guest access could not start.");
-   location.reload();
+   const user=await confirmSession(["guest"]);
+   window.dispatchEvent(new CustomEvent("kingas-authenticated",{detail:user}));
+   say("Guest session started.");
   }catch(e){
    busy=false;
    if(guest){guest.disabled=false;guest.textContent="Continue as guest"}
@@ -481,7 +491,9 @@ body,.app{height:var(--kingas-visible-height,100dvh)!important;min-height:0}
      const r=await request("/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})},20000);
      const d=await r.json().catch(()=>({}));
      if(!r.ok||!d.user)throw Error(d.error||"Google sign-in failed.");
-     location.reload();
+     const user=await confirmSession(["user","admin"]);
+     window.dispatchEvent(new CustomEvent("kingas-authenticated",{detail:user}));
+     say("Google sign-in successful.");
     }catch(e){say(e.name==="AbortError"?"Google sign-in timed out. Please try again.":(e.message||"Google sign-in failed."))}
    }});
    window.google.accounts.id.renderButton(googleHost,{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});
@@ -722,6 +734,9 @@ function showAccount(user){
   if(user.role==="admin")loadAdmin();
   syncLearningBrain();
 }
+window.addEventListener("kingas-authenticated",event=>{
+ if(event.detail?.email)showAccount(event.detail);
+});
 async function loadAdmin(){
   $("#adminDetails").textContent="Refreshing system status…";
   try{
