@@ -12,6 +12,19 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
   let researchRunning = false;
+  // Rate-limit attempts before authentication so invalid bearer tokens cannot
+  // bypass throttling by never reaching the authenticated limiter.
+  const authAttemptLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({
+      error: "Too many NOVA access attempts. Please wait and try again."
+    })
+  });
+  router.use(authAttemptLimiter);
+
   const limiter = rateLimit({
     windowMs: 60 * 1000,
     limit: 10,
