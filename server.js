@@ -128,6 +128,10 @@ app.get("/icons/icon-:size.png", async (req, res) => {
   }
 });
 app.use(express.static(path.join(root, "public")));
+app.get("/nova", requireAuth, noGuests, (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.sendFile(path.join(root, "nova-public", "nova.html"));
+});
 
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase(); // Configure explicitly in the deployment environment.
 const CREATOR_NAME = "Abraham Chimdi";
@@ -654,12 +658,20 @@ function getSession(req) {
 }
 
 const { Pool } = pg;
+assertSeparateNovaDatabase();
+const novaPool = process.env.NOVA_DATABASE_URL ? new Pool({
+  connectionString: process.env.NOVA_DATABASE_URL,
+  max: 3,
+  idleTimeoutMillis: 20000,
+  connectionTimeoutMillis: 8000
+}) : null;
 const learningPool = process.env.DATABASE_URL ? new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 8000
 }) : null;
+app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool }));
 let learningSchemaPromise = null;
 async function ensureLearningSchema() {
   if (!learningPool) throw new Error("Persistent learning storage is not connected.");
