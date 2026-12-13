@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
+import { getNovaProviderConfig } from "./nova-provider.js";
 
 dotenv.config();
 const app = express();
@@ -47,14 +48,26 @@ const noGuests = (_req, _res, next) => next();
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  next();
+});
 app.use(express.json({ limit: "300kb" }));
-app.get("/health", (_req, res) => res.json({
-  service: "NOVA",
-  status: "ready",
-  separatedFromKingAS: true,
-  memoryConfigured: Boolean(pool),
-  modelConfigured: Boolean(process.env.NOVA_AI_BASE_URL && process.env.NOVA_AI_MODEL)
-}));
+app.get("/health", (_req, res) => {
+  const modelConfigured = Boolean(getNovaProviderConfig());
+  return res.status(200).json({
+    service: "NOVA",
+    status: modelConfigured ? "ready" : "degraded",
+    gatewayReady: true,
+    separatedFromKingAS: true,
+    memoryConfigured: Boolean(pool),
+    modelConfigured
+  });
+});
 app.get("/", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
 app.get("/nova.html", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
 app.use("/api/nova", createNovaRouter({
