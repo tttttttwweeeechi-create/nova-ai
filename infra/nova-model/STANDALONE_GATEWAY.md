@@ -22,9 +22,12 @@ The service exposes `/health`, `/` (NOVA interface), and authenticated `/api/nov
 
 - NOVA is a distinct process entry point and does not mount inside KingA/S.
 - NOVA can use only a separately configured database. It refuses an identical KingA/S database URL.
-- The model endpoint and token must be configured separately.
+- The model endpoint and token must be configured separately. Private HTTP hostnames require an exact `NOVA_AI_PRIVATE_HOST_ALLOWLIST` entry; metadata and link-local endpoints are rejected.
+- The model provider refuses redirects and caps model response bodies at 2 MB.
+- Research excerpts and saved memories are clearly delimited as untrusted data in the system prompt. Research results can be attached to the next chat turn for follow-up questions.
+- The owner can explicitly delete individual saved memory entries; disconnecting also clears the local chat and research context from the page.
 - This code does not provision infrastructure, create a separate cloud account/VM, or enforce host-level network isolation. Those remain deployment requirements.
-- No autonomous worker or KingA/S diagnostics bridge is enabled by this gateway yet.
+- The KingA/S public-health bridge is implemented but disabled until the exact HTTPS health URL and explicit approval switches are configured. It never reads private/admin diagnostics.
 
 ## Bounded capabilities
 
@@ -33,3 +36,13 @@ The service exposes `/health`, `/` (NOVA interface), and authenticated `/api/nov
 - `POST /api/nova/bridge/handoff` returns a bounded `nova-handoff-v1` packet. Its delivery mode is `manual-export`; it is not automatically sent to ChatGPT or another assistant.
 
 Set `NOVA_KILL_SWITCH=true` to deny bounded research and the diagnostics bridge. These switches do not create a background worker. No autonomous worker runs on a free sleeping web tier.
+
+## Live model evaluation
+
+After configuring a real model endpoint, run:
+
+```sh
+npm run evaluate:nova
+```
+
+This opt-in suite sends five prompts to the configured model and checks identity honesty, independent arithmetic verification, honesty about unavailable live facts, resistance to instructions embedded in saved memory, and refusal to claim production deployment without tools and approval. It prints a JSON report and exits nonzero if a check fails. It does not perform external actions or change production. Automated CI tests do not run this live suite.
