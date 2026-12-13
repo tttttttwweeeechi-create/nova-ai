@@ -8,7 +8,7 @@ import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 import { saveNovaResearchKnowledge, listNovaResearchKnowledge, deleteNovaResearchKnowledge, rankNovaResearchKnowledge } from "./nova-knowledge.js";
 import { createNovaResearchWatch, listNovaResearchWatches, deleteNovaResearchWatch } from "./nova-watches.js";
 
-export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithNovaProvider = null, killSwitch = null }) {
+export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, modelProviderConfigured = false, modelChatEnabled = false, completeWithNovaProvider = null, killSwitch = null }) {
   const router = express.Router();
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
@@ -41,7 +41,7 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
   // Both endpoints require the authenticated account owner; NOVA cannot clear it.
   router.get("/control/status", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
-    return res.json({ stopped: Boolean(killSwitch?.isStopped()), reason: killSwitch?.getReason?.() || null, restartRequired: true, backgroundResearchEnabled: Boolean(pool) && process.env.NOVA_CONTAINMENT_ENABLED === "true" && process.env.NOVA_BACKGROUND_RESEARCH_ENABLED === "true" });
+    return res.json({ stopped: Boolean(killSwitch?.isStopped()), reason: killSwitch?.getReason?.() || null, restartRequired: true, modelProviderConfigured: modelProviderConfigured === true, modelChatEnabled: modelChatEnabled === true, dedicatedDatabaseConfigured: Boolean(pool), backgroundResearchEnabled: Boolean(pool) && process.env.NOVA_CONTAINMENT_ENABLED === "true" && process.env.NOVA_BACKGROUND_RESEARCH_ENABLED === "true" });
   });
   router.post("/control/stop", requireAuth, noGuests, requireOwner, limiter, (_req, res) => {
     res.set("Cache-Control", "no-store");
