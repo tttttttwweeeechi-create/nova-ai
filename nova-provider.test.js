@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
 
+const jsonResponse = data => ({ ok: true, body: null, arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(data)).buffer });
+
 const config = {
   apiKey: "test-secret",
   model: "nova-test-model",
@@ -14,7 +16,8 @@ test("self-hosted provider can be configured without an external API key", () =>
     NOVA_AI_PROVIDER: "self-hosted",
     NOVA_AI_MODEL: "qwen3:4b",
     NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
-    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true",
+    NOVA_AI_PRIVATE_HOST_ALLOWLIST: "ollama.internal"
   });
   assert.equal(local.provider, "self-hosted");
   assert.equal(local.apiKey, "");
@@ -44,6 +47,10 @@ test("provider config accepts HTTPS and rejects unsafe or unapproved HTTP URLs",
   assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://10.0.0.8:11434/v1",
     NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  }), null);
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true", NOVA_AI_PRIVATE_HOST_ALLOWLIST: "ollama.internal"
   }).endpoint, "http://10.0.0.8:11434/v1/chat/completions");
   assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://localhost:11434/v1"
@@ -58,13 +65,10 @@ test("sends NOVA identity and messages to its independent provider", async () =>
     messages: [{ role: "user", content: "Investigate this issue." }],
     fetchImpl: async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
-      return {
-        ok: true,
-        json: async () => ({
-          choices: [{ message: { content: "I will investigate independently." } }],
-          usage: { total_tokens: 18 }
-        })
-      };
+      return jsonResponse({
+        choices: [{ message: { content: "I will investigate independently." } }],
+        usage: { total_tokens: 18 }
+      });
     }
   });
   assert.equal(request.url, config.endpoint);
@@ -88,7 +92,7 @@ test("does not send an Authorization header to a private self-hosted runtime by 
     messages: [{ role: "user", content: "Hello NOVA" }],
     fetchImpl: async (_url, options) => {
       headers = options.headers;
-      return { ok: true, json: async () => ({ choices: [{ message: { content: "Ready." } }] }) };
+      return jsonResponse({ choices: [{ message: { content: "Ready." } }] });
     }
   });
   assert.equal(Object.hasOwn(headers, "Authorization"), false);
@@ -119,4 +123,28 @@ test("does not expose provider response bodies on errors", async () => {
     assert.equal(error.message.includes("secret diagnostic"), false);
     return true;
   });
+});
+
+test("model provider rejects metadata and unapproved private endpoints", () => {
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "https://169.254.169.254/latest/meta-data"
+  }), null);
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://metadata.google.internal",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  }), null);
+});
+
+test("model provider rejects oversized streamed responses and cancels the body", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(2_000_001)); },
+    cancel() { cancelled = true; }
+  });
+  await assert.rejects(requestNovaCompletion({
+    config,
+    messages: [{ role: "user", content: "hello" }],
+    fetchImpl: async () => ({ ok: true, headers: { get: () => null }, body })
+  }), /size limit/);
+  assert.equal(cancelled, true);
 });
