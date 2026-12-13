@@ -1,5 +1,30 @@
-// NOVA's model connection. Self-hosted Ollama/vLLM/llama.cpp endpoints can use
-// the OpenAI-compatible /v1/chat/completions interface. Secrets stay server-side.
+import net from "node:net";
+
+// NOVA's model connection. The endpoint is operator-configured; redirects are
+// disabled so bearer credentials cannot be forwarded to another destination.
+function isPrivateIPv4(host) {
+  if (net.isIP(host) !== 4) return false;
+  const [a,b] = host.split(".").map(Number);
+  return a === 10 || a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168);
+}
+function isPrivateIPv6(host) {
+  const value = host.toLowerCase();
+  return net.isIP(value) === 6 &&
+    (value === "::1" || /^f[cd][0-9a-f]{2}:/i.test(value));
+}
+function isLocalName(host) {
+  const value = host.toLowerCase();
+  return value === "localhost" || value.endsWith(".localhost") ||
+    value.endsWith(".local") || value.endsWith(".internal") || !value.includes(".");
+}
+function boundedPrivateHostAllowed(host, env) {
+  const allowed = String(env.NOVA_AI_PRIVATE_HOST_ALLOWLIST || "")
+    .split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+  return allowed.includes(host.toLowerCase());
+}
+
 export function getNovaProviderConfig(env = process.env) {
   const provider = String(env.NOVA_AI_PROVIDER || "self-hosted").trim().toLowerCase();
   const apiKey = String(env.NOVA_AI_API_KEY || "").trim();
@@ -11,19 +36,20 @@ export function getNovaProviderConfig(env = process.env) {
 
   let parsed;
   try { parsed = new URL(rawBaseUrl); } catch { return null; }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const allowPrivateHttp = String(env.NOVA_AI_ALLOW_PRIVATE_HTTP || "").toLowerCase() === "true";
-  if (parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.hostname) return null;
-  if (parsed.protocol !== "https:") {
-    if (parsed.protocol !== "http:" || !allowPrivateHttp) return null;
-    const host = parsed.hostname.replace(/^\\[|\\]$/g, "").toLowerCase();
-    const parts = host.split(".").map(Number);
-    const privateIpv4 = parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
-      (parts[0] === 10 || parts[0] === 127 ||
-       (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
-       (parts[0] === 192 && parts[1] === 168));
-    const privateHostname = host === "localhost" || host.endsWith(".localhost") ||
-      host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".");
-    if (!privateIpv4 && !privateHostname && host !== "::1") return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash || !host) return null;
+
+  if (parsed.protocol === "https:") {
+    // HTTPS model providers must use a public hostname, not a cloud metadata,
+    // loopback, or private service address.
+    if (net.isIP(host) || isLocalName(host)) return null;
+  } else if (parsed.protocol === "http:" && allowPrivateHttp) {
+    const privateIp = isPrivateIPv4(host) || isPrivateIPv6(host);
+    const approvedPrivateName = isLocalName(host) && boundedPrivateHostAllowed(host, env);
+    if (!privateIp && !approvedPrivateName) return null;
+  } else {
+    return null;
   }
 
   return Object.freeze({
@@ -32,6 +58,43 @@ export function getNovaProviderConfig(env = process.env) {
     model,
     endpoint: parsed.origin + parsed.pathname.replace(/\/+$/, "") + "/chat/completions"
   });
+}
+
+async function readJsonBounded(response, maxBytes = 2_000_000) {
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("NOVA model response exceeded the configured size limit.");
+  }
+  let text;
+  if (response.body?.getReader) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    text = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxBytes) {
+          await reader.cancel("Model response byte limit exceeded.");
+          throw new Error("NOVA model response exceeded the configured size limit.");
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } finally {
+      reader.releaseLock?.();
+    }
+  } else {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw new Error("NOVA model response exceeded the configured size limit.");
+    }
+    text = new TextDecoder().decode(buffer);
+  }
+  try { return JSON.parse(text); }
+  catch { throw new Error("NOVA's model provider returned an unreadable response."); }
 }
 
 export async function requestNovaCompletion({
@@ -62,10 +125,11 @@ export async function requestNovaCompletion({
     method: "POST",
     headers,
     signal,
+    redirect: "error",
     body: JSON.stringify({
       model: config.model,
       messages: [
-        ...(systemPrompt ? [{ role: "system", content: String(systemPrompt).slice(0, 16000) }] : []),
+        ...(systemPrompt ? [{ role: "system", content: String(systemPrompt).slice(0, 40000) }] : []),
         ...safeMessages
       ],
       stream: false
@@ -76,10 +140,7 @@ export async function requestNovaCompletion({
     throw new Error("NOVA's model provider returned HTTP " + response.status + ".");
   }
 
-  let data;
-  try { data = await response.json(); }
-  catch { throw new Error("NOVA's model provider returned an unreadable response."); }
-
+  const data = await readJsonBounded(response);
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim()) {
     throw new Error("NOVA's model provider returned no assistant message.");
