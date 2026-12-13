@@ -10,7 +10,8 @@ export function createNovaResearchScheduler({
   intervalMs = 60_000,
   research = researchForMessage,
   claimDue = claimDueNovaResearchWatch,
-  saveKnowledge = saveNovaResearchKnowledge
+  saveKnowledge = saveNovaResearchKnowledge,
+  autoStart = true
 } = {}) {
   const enabled = Boolean(pool) &&
     env.NOVA_BACKGROUND_RESEARCH_ENABLED === "true" &&
@@ -67,7 +68,7 @@ export function createNovaResearchScheduler({
     }
   }
 
-  if (enabled) {
+  if (enabled && autoStart) {
     timer = setInterval(() => { void tick(); }, Math.max(15_000, intervalMs));
     timer.unref?.();
     void tick();
