@@ -33,6 +33,7 @@ export function getNovaProviderConfig(env = process.env) {
   if (!["self-hosted", "ollama", "openai-compatible"].includes(provider)) return null;
   if (!model || !rawBaseUrl) return null;
   if (provider === "openai-compatible" && !apiKey) return null;
+  if (provider === "openai-compatible" && env.NOVA_AI_EXTERNAL_DATA_APPROVED !== "true") return null;
 
   let parsed;
   try { parsed = new URL(rawBaseUrl); } catch { return null; }
