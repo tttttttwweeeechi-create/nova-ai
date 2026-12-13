@@ -999,7 +999,6 @@ app.post("/api/auth/guest", (req, res, next) => {
   const token = payload + "." + sign(payload);
   res.cookie(COOKIE_NAME, token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 24 * 60 * 60 * 1000 });
   res.set("Cache-Control", "no-store");
-  res.set("Cache-Control", "no-store");
   res.json({ signedIn: true, user: { email, name: data.name, picture: "", role: "guest" } });
 });
 app.post("/api/logout", (_req, res) => {
