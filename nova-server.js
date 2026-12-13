@@ -58,8 +58,8 @@ app.get("/health", (_req, res) => res.json({
   memoryConfigured: Boolean(pool),
   modelConfigured: Boolean(process.env.NOVA_AI_BASE_URL && process.env.NOVA_AI_MODEL)
 }));
-app.get("/", (_req, res) => res.sendFile(path.join(root, "public", "nova.html")));
-app.get("/nova.html", (_req, res) => res.sendFile(path.join(root, "public", "nova.html")));
+app.get("/", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
+app.get("/nova.html", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
 app.use("/api/nova", createNovaRouter({
   requireAuth: requireNovaAuth,
   noGuests,
