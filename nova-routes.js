@@ -2,12 +2,11 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { buildNovaSystemPrompt, createNovaProfile } from "./nova-core.js";
 import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memory.js";
-import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
 import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 
-export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
+export function createNovaRouter({ requireAuth, noGuests, pool = null, completeWithKingAsProvider = null }) {
   const router = express.Router();
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
@@ -188,10 +187,9 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
       ? req.body.researchContext.slice(0, 20000)
       : "";
     try {
-      const config = getNovaProviderConfig();
-      if (!config) return res.status(503).json({
+      if (typeof completeWithKingAsProvider !== "function") return res.status(503).json({
         available: false,
-        error: "NOVA's self-hosted model runtime has not been connected yet."
+        error: "NOVA's shared KingA/S model connection is not available."
       });
       let memories = [];
       let memoryAvailable = false;
@@ -205,8 +203,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
       }
       const profile = createNovaProfile();
       const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext });
-      const result = await requestNovaCompletion({
-        config,
+      const result = await completeWithKingAsProvider({
         messages: messages.slice(-12),
         systemPrompt,
         signal: AbortSignal.timeout(60000)
