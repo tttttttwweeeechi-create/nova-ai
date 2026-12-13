@@ -25,6 +25,7 @@ import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
 import { createNovaKillSwitch } from "./nova-kill-switch.js";
 import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
+import { createNovaResearchScheduler } from "./nova-research-scheduler.js";
 
 dotenv.config();
 const app = express();
@@ -697,6 +698,10 @@ app.use("/api/nova", createNovaRouter({
   completeWithNovaProvider: process.env.NOVA_CHAT_ENABLED === "true" && getNovaProviderConfig() ? completeNovaWithIndependentProvider : null,
   killSwitch: novaKillSwitch
 }));
+
+// Best-effort in-process scheduler; it is off unless explicitly enabled and
+// a separate NOVA database is configured. The process kill switch is shared.
+createNovaResearchScheduler({ pool: novaPool, killSwitch: novaKillSwitch });
 let learningSchemaPromise = null;
 async function ensureLearningSchema() {
   if (!learningPool) throw new Error("Persistent learning storage is not connected.");
