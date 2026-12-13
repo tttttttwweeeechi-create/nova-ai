@@ -70,7 +70,7 @@ export function createPinnedLookup(address, family) {
     }
   };
 }
-async function readResponseTextBounded(response, maxBytes) {
+export async function readResponseTextBounded(response, maxBytes) {
   const declared = Number(response.headers?.get?.("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new Error("Search response exceeded the configured byte limit.");
