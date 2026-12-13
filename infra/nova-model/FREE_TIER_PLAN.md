@@ -18,6 +18,20 @@ Render's free Postgres is temporary (30 days), so it must not be the only long-t
 
 Hugging Face Spaces' free static hosting is suitable for a static interface, not a private always-on model server. Do not assume free CPU model inference or free GPU capacity is available for an unattended production service.
 
+## Free database candidate
+
+Neon currently documents a Free Postgres plan with 1 GB storage per project, 100 compute-hours per month, 5 GB public transfer, and scale-to-zero after five minutes of inactivity (up to 2 compute units when active). This is a reasonable candidate for NOVA's small explicit-memory store, but it is still a prototype-tier service: expect cold starts, verify current retention/backup terms, and never store secrets or highly sensitive information. Do not add a payment method or enable paid usage. Source: https://neon.com/docs/introduction/prod-vs-dev
+
+Render Free Postgres is not a suitable permanent memory store because its free databases expire after 30 days. Source: https://render.com/docs/free
+
+## Free model inference and privacy
+
+A free hosted model API is not the same as NOVA owning or hosting its own model server. It also sends prompts and any attached memory/research to that provider. Google's Gemini API pricing page currently says some models have free input/output usage, while content from the free tier may be used to improve Google's products. Do not send private memories, personal identifiers, secrets, or private project material to such a free tier. Source: https://ai.google.dev/gemini-api/docs/pricing
+
+A genuinely self-hosted model needs compute that can hold the model in memory. Render's Free web service has 512 MB RAM, sleeps after 15 minutes idle, and has an ephemeral filesystem; it is not sufficient for the included 4B Ollama example or an always-on model worker. Source: https://render.com/docs/free
+
+The current NOVA provider adapter therefore supports a separate external endpoint only after an explicit data-policy acknowledgement. If a provider's account terms or age requirements do not permit the user to use it, do not create an account or bypass those requirements. Keep evaluation prompts synthetic until an appropriate provider is available.
+
 ## Zero-budget staged architecture
 
 1. **Development and tests:** keep source code, tests, and configuration in the existing draft development branch. CI runs automated tests without touching KingA/S production.
