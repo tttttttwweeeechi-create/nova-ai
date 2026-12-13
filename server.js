@@ -660,6 +660,67 @@ function getSession(req) {
   } catch { return null; }
 }
 
+
+/**
+ * NOVA shares KingA/S's already-configured model provider and credentials.
+ * NOVA keeps its own system identity and memory; no provider secret is exposed
+ * to the browser or stored in NOVA-specific environment variables.
+ */
+async function completeNovaWithKingAsProvider({ messages, systemPrompt, signal }) {
+  const apiKey = activeAiApiKey();
+  if (!apiKey || apiKey.startsWith("YOUR_PRIVATE_")) {
+    throw new Error("KingA/S AI provider is not configured.");
+  }
+  const base = activeAiBaseUrl();
+  const model = activeAiModel("openai/gpt-oss-120b");
+  const headers = { "Authorization": "Bearer " + apiKey, "Content-Type": "application/json" };
+  const body = {
+    model,
+    messages: [{ role: "system", content: String(systemPrompt || "").slice(0, 40000) }, ...messages],
+    stream: true,
+    max_completion_tokens: 2200
+  };
+  const completion = String(process.env.AI_PROVIDER || "").toLowerCase() === "openai"
+    ? await fetchOpenAIResponses({
+        url: base + "/responses", headers, body, signal, enableWebSearch: false
+      })
+    : await fetchChatCompletion({
+        url: base + "/chat/completions", headers, body, signal,
+        fallbackModel: String(process.env.AI_FALLBACK_MODEL || "").trim()
+      });
+  const response = completion.response;
+  if (!response?.ok || !response.body) {
+    const detail = await response?.text?.().catch(() => "");
+    throw new Error("Shared AI provider rejected NOVA's request (HTTP " +
+      String(response?.status || 502) + "). " + detail.slice(0, 300));
+  }
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let providerError = "";
+  for await (const chunk of response.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const raw = trimmed.slice(5).trim();
+      if (!raw || raw === "[DONE]") continue;
+      try {
+        const event = JSON.parse(raw);
+        const delta = event.choices?.[0]?.delta?.content;
+        if (typeof delta === "string") content += delta;
+        if (event.error) providerError = String(event.error).slice(0, 300);
+      } catch {}
+      if (content.length > 20000) throw new Error("NOVA response exceeded the output limit.");
+    }
+  }
+  content += decoder.decode();
+  if (!content.trim()) throw new Error(providerError || "Shared AI provider returned an empty NOVA reply.");
+  return { content: content.trim(), provider: String(process.env.AI_PROVIDER || "configured-provider"), model: completion.model || model };
+}
+
 const { Pool } = pg;
 assertSeparateNovaDatabase();
 const novaPool = process.env.NOVA_DATABASE_URL ? new Pool({
@@ -674,7 +735,7 @@ const learningPool = process.env.DATABASE_URL ? new Pool({
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 8000
 }) : null;
-app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool }));
+app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool, completeWithKingAsProvider: completeNovaWithKingAsProvider }));
 let learningSchemaPromise = null;
 async function ensureLearningSchema() {
   if (!learningPool) throw new Error("Persistent learning storage is not connected.");
