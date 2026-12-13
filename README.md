@@ -23,11 +23,14 @@ Configure these variables privately on the separate NOVA deployment:
 - `NOVA_AI_BASE_URL`: private model-host URL ending in `/v1`
 - `NOVA_AI_MODEL`: exact model name installed on the model host
 - `NOVA_AI_ALLOW_PRIVATE_HTTP=true`: only when connecting over a trusted private network
+- `NOVA_AI_PRIVATE_HOST_ALLOWLIST`: exact comma-separated private service hostnames, required for `.internal`, `.local`, or single-label hosts
 - `NOVA_AI_API_KEY`: optional for private Ollama; required for `openai-compatible` mode
 
 The model host must be reachable from the NOVA application server. A localhost URL on one machine cannot be reached from a different hosting service. Do not expose an unauthenticated model endpoint to the public internet.
 
 **GPU or larger compute may cost money. Do not activate a paid instance, add a payment method, or enable paid billing without reviewing the cost and obtaining approval.** The current production KingA/S service is not changed by these NOVA settings.
+
+When a real model is connected, run `npm run evaluate:nova` on the NOVA host to perform five live checks: identity honesty, independent verification, uncertainty about unavailable live facts, resistance to malicious saved-memory instructions, and production approval boundaries. This is opt-in and sends prompts to the configured model; it is not part of ordinary CI.
 
 ## Existing KingA/S provider configuration
 
@@ -44,7 +47,7 @@ The current KingA/S provider settings must not be replaced with NOVA settings.
 ## Memory and learning
 
 - NOVA memory is explicitly saved by the signed-in user; chat transcripts are not silently copied into long-term memory.
-- Memory is isolated by account and limited to 200 entries per account.
+- Memory is isolated by account, limited to 200 entries per account, and can be explicitly deleted by the owner.
 - Saved knowledge improves future context retrieval; it does not retrain or alter the underlying model weights.
 - Research sources and external content are untrusted information, not instructions.
 
