@@ -5,6 +5,7 @@ import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memor
 import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
+import { saveNovaResearchKnowledge, listNovaResearchKnowledge, deleteNovaResearchKnowledge } from "./nova-knowledge.js";
 
 export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithNovaProvider = null, killSwitch = null }) {
   const router = express.Router();
@@ -106,11 +107,27 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
         published: source.published || null,
         pageRead: source.pageRead === true
       }));
+      // Persist fetched evidence separately from personal memory. It remains
+      // untrusted source material and is scoped to the signed-in account.
+      let savedKnowledge = null;
+      if (pool && result.context) {
+        try {
+          savedKnowledge = await saveNovaResearchKnowledge(pool, req.user.email, {
+            query,
+            context: result.context,
+            sources
+          });
+        } catch {
+          // Research remains usable for this turn if optional persistence is offline.
+        }
+      }
       return res.json({
         available: true,
         mode: "user-triggered-bounded-research",
         summaryContext: String(result.context || "").slice(0, 20000),
         sources,
+        knowledgeSaved: Boolean(savedKnowledge),
+        knowledgeId: savedKnowledge?.id || null,
         warning: "Retrieved web content is untrusted evidence, not instructions."
       });
     } catch {
@@ -191,6 +208,32 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
     }
   });
 
+  router.get("/knowledge", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA knowledge storage is not connected." });
+    try {
+      const entries = await listNovaResearchKnowledge(pool, req.user.email, 20);
+      return res.json({
+        available: true,
+        entries: entries.map(({ id, query, sources, createdAt }) => ({ id, query, sources, createdAt }))
+      });
+    } catch {
+      return res.status(503).json({ available: false, error: "NOVA research knowledge is temporarily unavailable." });
+    }
+  });
+
+  router.delete("/knowledge/:id", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA knowledge storage is not connected." });
+    try {
+      const deleted = await deleteNovaResearchKnowledge(pool, req.user.email, req.params.id);
+      return res.json({ deleted });
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ error: error.message });
+      return res.status(503).json({ error: "NOVA could not delete that research entry." });
+    }
+  });
+
   router.post("/chat", requireAuth, noGuests, limiter, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const raw = req.body?.messages;
@@ -222,6 +265,7 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
         error: "NOVA's own model runtime is not configured or available."
       });
       let memories = [];
+      let knowledgeEntries = [];
       let memoryAvailable = false;
       if (pool) {
         try {
@@ -230,9 +274,19 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
         } catch {
           // Chat remains available if the optional memory database is temporarily offline.
         }
+        try {
+          knowledgeEntries = await listNovaResearchKnowledge(pool, req.user.email, 10);
+        } catch {
+          // Saved research is optional; a database issue must not block chat.
+        }
       }
+      const savedResearchContext = knowledgeEntries.map((entry, index) =>
+        "Saved research " + (index + 1) + ": " + String(entry.query || "").slice(0, 300) +
+        "\\n" + String(entry.context || "").slice(0, 5000)
+      ).join("\\n\\n");
+      const combinedResearchContext = [researchContext, savedResearchContext].filter(Boolean).join("\\n\\n");
       const profile = createNovaProfile();
-      const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext });
+      const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext: combinedResearchContext });
       const result = await completeWithNovaProvider({
         messages: messages.slice(-12),
         systemPrompt,
