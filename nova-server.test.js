@@ -22,6 +22,8 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
       PORT: String(port),
       NOVA_ACCESS_TOKEN: token,
       NOVA_OWNER_EMAIL: "test@nova.local",
+      NOVA_CONTAINMENT_ENABLED: "false",
+      NOVA_BACKGROUND_RESEARCH_ENABLED: "false",
       NOVA_DATABASE_URL: "",
       NOVA_AI_BASE_URL: "",
       NOVA_AI_MODEL: ""
@@ -136,6 +138,8 @@ test("NOVA chat calls its own configured model provider", async t => {
       PORT: String(port),
       NOVA_ACCESS_TOKEN: token,
       NOVA_OWNER_EMAIL: "test@nova.local",
+      NOVA_CONTAINMENT_ENABLED: "false",
+      NOVA_BACKGROUND_RESEARCH_ENABLED: "false",
       NOVA_DATABASE_URL: "",
       NOVA_AI_PROVIDER: "self-hosted",
       NOVA_AI_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
