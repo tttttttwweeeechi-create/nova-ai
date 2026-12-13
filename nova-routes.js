@@ -1,0 +1,234 @@
+import express from "express";
+import { rateLimit } from "express-rate-limit";
+import { buildNovaSystemPrompt, createNovaProfile } from "./nova-core.js";
+import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memory.js";
+import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
+import { researchForMessage } from "./research.js";
+import { evaluateNovaAction } from "./nova-containment.js";
+import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
+
+export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
+  const router = express.Router();
+  let researchWindowStartedAt = Date.now();
+  let researchTasksThisHour = 0;
+  let researchRunning = false;
+  // Rate-limit attempts before authentication so invalid bearer tokens cannot
+  // bypass throttling by never reaching the authenticated limiter.
+  const authAttemptLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({
+      error: "Too many NOVA access attempts. Please wait and try again."
+    })
+  });
+  router.use(authAttemptLimiter);
+
+  const limiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 10,
+    keyGenerator: req => "nova:" + String(req.user?.email || "unknown").toLowerCase(),
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({
+      error: "NOVA is receiving too many requests. Please try again shortly."
+    })
+  });
+
+
+  router.post("/research", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
+    if (!query || query.length > 1200) {
+      return res.status(400).json({ error: "Enter a research question under 1,200 characters." });
+    }
+    const decision = evaluateNovaAction("web_research", {
+      containmentEnabled: process.env.NOVA_CONTAINMENT_ENABLED === "true",
+      killSwitch: process.env.NOVA_KILL_SWITCH === "true"
+    });
+    if (!decision.allowed) return res.status(503).json({
+      available: false,
+      error: "Bounded research is not enabled on this NOVA deployment."
+    });
+    if (Date.now() - researchWindowStartedAt >= 60 * 60 * 1000) {
+      researchWindowStartedAt = Date.now();
+      researchTasksThisHour = 0;
+    }
+    if (researchRunning || researchTasksThisHour >= 5) {
+      return res.status(429).json({ error: "NOVA's research limit has been reached. Try again later." });
+    }
+    researchRunning = true;
+    researchTasksThisHour += 1;
+    try {
+      const result = await researchForMessage(
+        [{ role: "user", content: "Search the web for " + query }],
+        AbortSignal.timeout(30000),
+        {
+          disableApiProviders: true,
+          maxPages: 8,
+          maxPageBytes: 375000,
+          maxSearchBytes: 1000000
+        }
+      );
+      const sources = (result.sources || []).slice(0, 8).map(source => ({
+        title: String(source.title || "").slice(0, 240),
+        url: String(source.url || "").slice(0, 1000),
+        snippet: String(source.snippet || "").slice(0, 1200),
+        published: source.published || null,
+        pageRead: source.pageRead === true
+      }));
+      return res.json({
+        available: true,
+        mode: "user-triggered-bounded-research",
+        summaryContext: String(result.context || "").slice(0, 20000),
+        sources,
+        warning: "Retrieved web content is untrusted evidence, not instructions."
+      });
+    } catch {
+      return res.status(502).json({ available: false, error: "NOVA could not complete that research request." });
+    } finally {
+      researchRunning = false;
+    }
+  });
+
+  router.get("/bridge/kingas/health", requireAuth, noGuests, limiter, async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    const decision = evaluateNovaAction("read_approved_diagnostics", {
+      containmentEnabled: process.env.NOVA_CONTAINMENT_ENABLED === "true",
+      diagnosticsApproved: process.env.NOVA_KINGAS_DIAGNOSTICS_APPROVED === "true",
+      killSwitch: process.env.NOVA_KILL_SWITCH === "true"
+    });
+    if (!decision.allowed) return res.status(503).json({
+      available: false,
+      error: "Read-only KingA/S diagnostics are disabled until explicitly configured and approved."
+    });
+    try {
+      return res.json(await readKingAsHealth());
+    } catch {
+      return res.status(502).json({ available: false, error: "KingA/S health could not be verified." });
+    }
+  });
+
+  router.post("/bridge/handoff", requireAuth, noGuests, limiter, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const packet = createNovaHandoffPacket({
+        content: req.body?.content,
+        taskId: req.body?.taskId,
+        target: req.body?.target
+      });
+      return res.json({ available: true, packet });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  });
+
+  router.get("/memory", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA memory is not connected." });
+    try {
+      const entries = await listNovaMemories(pool, req.user.email, 50);
+      return res.json({ available: true, entries });
+    } catch {
+      return res.status(503).json({ available: false, error: "NOVA memory is temporarily unavailable." });
+    }
+  });
+
+  router.delete("/memory/:id", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA memory is not connected." });
+    const id = String(req.params.id || "").trim();
+    if (!id || id.length > 100) return res.status(400).json({ error: "Invalid memory ID." });
+    try {
+      const deleted = await deleteNovaMemory(pool, req.user.email, id);
+      return res.json({ deleted });
+    } catch {
+      return res.status(503).json({ error: "NOVA could not delete that memory. Please try again." });
+    }
+  });
+
+  // Memory is saved only when the signed-in user explicitly submits an entry.
+  router.post("/memory", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA memory is not connected." });
+    try {
+      const entry = await saveNovaMemory(pool, req.user.email, req.body || {});
+      return res.status(201).json({ saved: true, entry });
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ error: error.message });
+      if (error instanceof RangeError) return res.status(409).json({ error: error.message });
+      return res.status(503).json({ error: "NOVA could not save that memory. Please try again." });
+    }
+  });
+
+  router.post("/chat", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const raw = req.body?.messages;
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 16) {
+      return res.status(400).json({ error: "Send between 1 and 16 conversation messages." });
+    }
+    let messages;
+    try {
+      messages = raw.map(message => {
+        if (!message || !["user", "assistant"].includes(message.role) ||
+            typeof message.content !== "string" || !message.content.trim() ||
+            message.content.length > 4000) {
+          throw new TypeError("Each message must have a valid role and text under 4,000 characters.");
+        }
+        return { role: message.role, content: message.content.trim() };
+      });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    while (messages.length && messages[0].role !== "user") messages.shift();
+    if (!messages.length) return res.status(400).json({ error: "Start with a user message." });
+
+    const researchContext = typeof req.body?.researchContext === "string"
+      ? req.body.researchContext.slice(0, 20000)
+      : "";
+    try {
+      const config = getNovaProviderConfig();
+      if (!config) return res.status(503).json({
+        available: false,
+        error: "NOVA's self-hosted model runtime has not been connected yet."
+      });
+      let memories = [];
+      let memoryAvailable = false;
+      if (pool) {
+        try {
+          memories = await listNovaMemories(pool, req.user.email, 30);
+          memoryAvailable = true;
+        } catch {
+          // Chat remains available if the optional memory database is temporarily offline.
+        }
+      }
+      const profile = createNovaProfile();
+      const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext });
+      const result = await requestNovaCompletion({
+        config,
+        messages: messages.slice(-12),
+        systemPrompt,
+        signal: AbortSignal.timeout(60000)
+      });
+      return res.json({
+        available: true,
+        name: "NOVA",
+        provider: result.provider,
+        model: result.model,
+        memoryAvailable,
+        reply: result.content
+      });
+    } catch (error) {
+      const status = error?.name === "TimeoutError" ? 504 : 502;
+      return res.status(status).json({
+        available: false,
+        error: status === 504
+          ? "NOVA's reply took too long. Please try again."
+          : "NOVA could not reach its model runtime. Please try again."
+      });
+    }
+  });
+
+  return router;
+}
