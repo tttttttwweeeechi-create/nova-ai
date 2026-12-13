@@ -1752,7 +1752,7 @@ app.use((error, req, res, next) => {
   if (error instanceof SyntaxError && error.status === 400 && Object.hasOwn(error, "body")) return res.status(400).json({ error: "The request body contains invalid JSON." });
   return next(error);
 });
-app.use("/api/nova", createNovaRouter({ requireAuth, noGuests }));
+app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: learningPool }));
 app.use("/api", (req, res) => res.status(404).json({ error: "API endpoint not found." }));
 app.get("/{*splat}", (_req, res) => res.sendFile(path.join(root, "public", "index.html")));
 const port = Number(process.env.PORT || 3000);
