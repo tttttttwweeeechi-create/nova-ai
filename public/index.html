@@ -442,6 +442,65 @@ body,.app{height:var(--kingas-visible-height,100dvh)!important;min-height:0}
 <div class="admin-foot" id="adminDetails">Loading administrator status…</div>
 </section><div class="messages" id="messages"></div></div><footer class="composewrap" id="composewrap"><div class="filechip" id="filechip"></div><form class="composer" id="form"><button type="button" class="attach plus-attach" id="attachMenuButton" aria-label="Add attachments" title="Add photos or files">＋</button><div class="attach-menu" id="attachMenu" hidden><div class="attach-menu-title">Add to your message</div><button type="button" id="attach" class="attach-option"><span>▧</span><span><strong>Photos</strong><small>Choose from gallery</small></span></button><button type="button" id="camera" class="attach-option"><span>📷</span><span><strong>Camera</strong><small>Take a picture</small></span></button><button type="button" id="documentAttach" class="attach-option"><span>📎</span><span><strong>Document</strong><small>Attach a text file</small></span></button><div class="attach-menu-divider"></div><button type="button" id="plusVoice" class="attach-option"><span>◉</span><span><strong>Voice</strong><small>Talk with KingA/S</small></span></button><button type="button" id="plusImage" class="attach-option"><span>✧</span><span><strong>Create image</strong><small>Generate an image</small></span></button><button type="button" id="plusVideo" class="attach-option"><span>▶</span><span><strong>Video</strong><small>Video tools</small></span></button><button type="button" id="plusBuilder" class="attach-option"><span>⌘</span><span><strong>Build a website or app</strong><small>Create files and preview a project</small></span></button><button type="button" id="plusData" class="attach-option"><span>▦</span><span><strong>Analyze a CSV file</strong><small>View data, filter rows, calculate statistics and chart it</small></span></button></div><input type="file" id="photos" hidden accept="image/*" multiple><input type="file" id="cameraInput" hidden accept="image/*" capture="environment"><input type="file" id="file" hidden accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.xml,.log"><textarea id="input" rows="1" placeholder="Message KingA/S..."></textarea><button class="send" id="send">↑</button></form><div class="fine">KingA/S can make mistakes. Check important information.</div></footer></section></div>
 <script>
+/* Independent authentication bootstrap: login must remain usable even if the main app script has an unrelated startup error. */
+(()=>{
+ const status=document.getElementById("loginStatus");
+ const guest=document.getElementById("guestButton");
+ const googleHost=document.getElementById("loginGoogleButton");
+ let busy=false,googleReady=false,clientId="";
+ const say=(message)=>{if(status)status.textContent=message};
+ const request=async(url,options={},ms=15000)=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
+  try{return await fetch(url,{...options,credentials:"same-origin",cache:"no-store",signal:controller.signal})}
+  finally{clearTimeout(timer)}
+ };
+ const enter=async()=>{
+  if(busy)return;
+  busy=true;
+  if(guest){guest.disabled=true;guest.textContent="Starting guest session…"}
+  say("Connecting securely…");
+  try{
+   const r=await request("/api/auth/guest",{method:"POST"});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok||!d.user||d.user.role!=="guest")throw Error(d.error||"Guest access could not start.");
+   location.reload();
+  }catch(e){
+   busy=false;
+   if(guest){guest.disabled=false;guest.textContent="Continue as guest"}
+   say(e.name==="AbortError"?"The server is taking too long to respond. Please try again.":(e.message||"Guest access failed. Please try again."));
+  }
+ };
+ guest?.addEventListener("click",e=>{e.preventDefault();e.stopImmediatePropagation();enter()},true);
+ const setupGoogle=()=>{
+  if(googleReady||!clientId||!window.google?.accounts?.id||!googleHost)return;
+  try{
+   window.google.accounts.id.initialize({client_id:clientId,callback:async response=>{
+    if(!response?.credential){say("Google did not return a sign-in credential. Please try again.");return}
+    say("Verifying your Google account…");
+    try{
+     const r=await request("/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credential:response.credential})},20000);
+     const d=await r.json().catch(()=>({}));
+     if(!r.ok||!d.user)throw Error(d.error||"Google sign-in failed.");
+     location.reload();
+    }catch(e){say(e.name==="AbortError"?"Google sign-in timed out. Please try again.":(e.message||"Google sign-in failed."))}
+   }});
+   window.google.accounts.id.renderButton(googleHost,{theme:"filled_black",size:"large",shape:"pill",text:"signin_with"});
+   googleReady=true;
+   say("Choose Google sign-in or continue as guest.");
+  }catch(e){say("Google sign-in could not initialize. Please try again or use guest access.");console.warn("Independent Google sign-in setup failed:",e)}
+ };
+ window.addEventListener("kingas-google-ready",setupGoogle);
+ if(window.google?.accounts?.id)setupGoogle();
+ request("/api/config",{},12000).then(async r=>{
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error("Google configuration is unavailable.");
+  clientId=String(d.googleClientId||"").trim();
+  if(!clientId){say("Google sign-in is not configured on the server. Please contact the app owner.");return}
+  setupGoogle();
+ }).catch(e=>{say(e.name==="AbortError"?"Sign-in setup is taking longer than expected. You can still try guest access.":"Google sign-in setup failed. You can still try guest access.");console.warn("Login config request failed:",e)});
+})();
+</script>
+<script>
 const $=s=>document.querySelector(s);
 // Split the old shared scroll container into isolated, independently scrolling pages.
 const scrollRoot=$("#scroll"),workspaceNodes={
@@ -644,24 +703,16 @@ $("#guestButton").onclick=continueAsGuest;
 async function initAuth(){
  if(authStarted)return;authStarted=true;
  const status=$("#loginStatus");
- // Load Google configuration in parallel so guest startup cannot delay it.
- const googleTask=loadGoogleConfig();
- let me=null;
  try{
   const response=await fetchWithTimeout("/api/me",{cache:"no-store",credentials:"same-origin"},12000);
   if(!response.ok)throw Error("Session check failed (HTTP "+response.status+").");
-  me=await response.json();
+  const me=await response.json();
+  if(me?.signedIn&&me.user){showAccount(me.user);return;}
+  status.textContent="Choose Google sign-in or continue as guest.";
  }catch(error){
-  status.textContent="Connecting to KingA/S…";
+  status.textContent="Choose Google sign-in or continue as guest.";
   console.warn("KingA/S session check failed:",error);
  }
- if(me?.signedIn&&me.user&&!guestChosen){
-  showAccount(me.user);
- }else{
-  status.textContent="Opening your guest chat…";
-  await continueAsGuest();
- }
- await googleTask;
 }
 function showAccount(user){
   $("#loginGate").hidden=true;$("#accountLabel").textContent=user.role==="guest"?"Guest session":user.creator?"Abraham Chimdi · CREATOR":user.email+(user.role==="admin"?" · ADMIN":"");
