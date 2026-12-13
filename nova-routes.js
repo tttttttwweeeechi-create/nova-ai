@@ -1,7 +1,7 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { buildNovaSystemPrompt, createNovaProfile } from "./nova-core.js";
-import { listNovaMemories, saveNovaMemory } from "./nova-memory.js";
+import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memory.js";
 import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
 import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
@@ -119,6 +119,19 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
       return res.json({ available: true, entries });
     } catch {
       return res.status(503).json({ available: false, error: "NOVA memory is temporarily unavailable." });
+    }
+  });
+
+  router.delete("/memory/:id", requireAuth, noGuests, limiter, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!pool) return res.status(503).json({ available: false, error: "Persistent NOVA memory is not connected." });
+    const id = String(req.params.id || "").trim();
+    if (!id || id.length > 100) return res.status(400).json({ error: "Invalid memory ID." });
+    try {
+      const deleted = await deleteNovaMemory(pool, req.user.email, id);
+      return res.json({ deleted });
+    } catch {
+      return res.status(503).json({ error: "NOVA could not delete that memory. Please try again." });
     }
   });
 
