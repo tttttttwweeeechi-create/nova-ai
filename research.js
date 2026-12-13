@@ -70,6 +70,40 @@ export function createPinnedLookup(address, family) {
     }
   };
 }
+async function readResponseTextBounded(response, maxBytes) {
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Search response exceeded the configured byte limit.");
+  }
+  if (!response.body?.getReader) {
+    const body = await response.text();
+    if (Buffer.byteLength(body, "utf8") > maxBytes) {
+      throw new Error("Search response exceeded the configured byte limit.");
+    }
+    return body;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel("Search response byte limit exceeded.");
+        throw new Error("Search response exceeded the configured byte limit.");
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+    return body;
+  } finally {
+    reader.releaseLock?.();
+  }
+}
+
 function requestPinned(url, address, family, signal, maxBytes) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
@@ -293,9 +327,10 @@ async function search(query, signal, options = {}) {
         redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
-      const body = await response.text();
+      const remainingBytes = maxSearchBytes - searchBytesUsed;
+      if (remainingBytes <= 0) throw new Error("Total search response size limit reached");
+      const body = await readResponseTextBounded(response, remainingBytes);
       searchBytesUsed += Buffer.byteLength(body, "utf8");
-      if (searchBytesUsed > maxSearchBytes) throw new Error("Total search response size limit reached");
       if (/captcha|unusual traffic|anomaly/i.test(body.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
       const results = normalize(provider.parse(body));
       if (results.length) {
