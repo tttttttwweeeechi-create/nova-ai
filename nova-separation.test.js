@@ -8,7 +8,7 @@ test("KingA/S clone mounts NOVA behind the signed-in account and a separate data
   assert.match(source, /import\s+\{\s*assertSeparateNovaDatabase\s*\}\s+from\s+["']\.\/nova-db-safety\.js["']/);
   assert.match(source, /assertSeparateNovaDatabase\(\)/);
   assert.match(source, /const novaPool = process\.env\.NOVA_DATABASE_URL \?/);
-  assert.match(source, /app\.use\(["']\/api\/nova["'],\s*createNovaRouter\(\{\s*requireAuth,\s*noGuests,\s*pool:\s*novaPool\s*\}\)\)/);
+  assert.match(source, /app\.use\(["\']\/api\/nova["\'],\s*createNovaRouter\(\{\s*requireAuth,\s*noGuests,\s*pool:\s*novaPool,\s*completeWithKingAsProvider:\s*completeNovaWithKingAsProvider\s*\}\)\)/);
   assert.match(source, /app\.get\(["']\/nova["'],\s*requireAuth,\s*noGuests/);
 });
 
