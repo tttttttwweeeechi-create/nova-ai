@@ -26,6 +26,10 @@ test("KingA/S inline browser scripts parse", async () => {
     .filter(script => script.trim());
   assert.ok(scripts.length > 0, "KingA/S should contain inline browser scripts");
   scripts.forEach((script, index) => {
-    assert.doesNotThrow(() => new vm.Script(script), `KingA/S inline script #${index + 1} must parse`);
+    try {
+      new vm.Script(script, { filename: `public/index.html inline script #${index + 1}` });
+    } catch (error) {
+      assert.fail(`KingA/S inline script #${index + 1} failed to parse: ${error.stack || error.message}`);
+    }
   });
 });
