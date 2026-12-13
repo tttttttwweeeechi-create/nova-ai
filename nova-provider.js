@@ -12,9 +12,19 @@ export function getNovaProviderConfig(env = process.env) {
   let parsed;
   try { parsed = new URL(rawBaseUrl); } catch { return null; }
   const allowPrivateHttp = String(env.NOVA_AI_ALLOW_PRIVATE_HTTP || "").toLowerCase() === "true";
-  if ((parsed.protocol !== "https:" && !(parsed.protocol === "http:" && allowPrivateHttp)) ||
-      parsed.username || parsed.password || parsed.search || parsed.hash) return null;
-  if (!parsed.hostname) return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.hostname) return null;
+  if (parsed.protocol !== "https:") {
+    if (parsed.protocol !== "http:" || !allowPrivateHttp) return null;
+    const host = parsed.hostname.replace(/^\\[|\\]$/g, "").toLowerCase();
+    const parts = host.split(".").map(Number);
+    const privateIpv4 = parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
+      (parts[0] === 10 || parts[0] === 127 ||
+       (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+       (parts[0] === 192 && parts[1] === 168));
+    const privateHostname = host === "localhost" || host.endsWith(".localhost") ||
+      host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".");
+    if (!privateIpv4 && !privateHostname && host !== "::1") return null;
+  }
 
   return Object.freeze({
     provider: provider === "ollama" ? "self-hosted" : provider,
