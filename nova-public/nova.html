@@ -61,6 +61,11 @@
       <div id="researchResults" class="entry" style="margin-top:10px;display:none"></div>
     </section>
     <section class="panel memory">
+      <div class="toolbar"><h2>Research library</h2><button class="secondary" id="refreshKnowledge" type="button">Refresh</button></div>
+      <p class="hint">When a separate NOVA database is connected, completed research is saved here as sourced evidence for future answers. You can delete any saved research entry.</p>
+      <div id="knowledgeEntries" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
+    </section>
+    <section class="panel memory">
       <div class="toolbar"><h2>Memory vault</h2><button class="secondary" id="refresh" type="button">Refresh</button></div>
       <p class="hint">NOVA does not silently save your chats. Add a memory here only when you choose to keep it. Memories are private to this NOVA access profile.</p>
       <form id="memoryForm" class="memory-grid" style="margin-top:12px">
@@ -160,6 +165,30 @@
         }
       }catch(error){saved.textContent=error.status===401?"Please sign in to KingA/S first.":error.message}
     }
+    async function loadKnowledge(){
+      const container=document.getElementById("knowledgeEntries");
+      container.textContent="Loading…";
+      try{
+        const result=await api("/knowledge");
+        container.textContent="";
+        if(!result.entries.length){container.textContent="No saved research yet.";return}
+        for(const item of result.entries){
+          const row=document.createElement("div");row.className="entry memory-row";
+          const details=document.createElement("span");
+          details.textContent=item.query+" · "+(item.sources||[]).length+" sources · "+new Date(item.createdAt).toLocaleDateString();
+          const remove=document.createElement("button");remove.type="button";remove.textContent="Delete";
+          remove.addEventListener("click",async()=>{
+            if(!confirm("Delete this saved research entry?"))return;
+            remove.disabled=true;
+            try{await api("/knowledge/"+encodeURIComponent(item.id),{method:"DELETE"});await loadKnowledge();}
+            catch(error){remove.disabled=false;details.textContent+=" (Delete failed: "+error.message+")";}
+          });
+          row.append(details,remove);container.appendChild(row);
+        }
+      }catch(error){
+        container.textContent=error.status===401?"Sign in to KingA/S to view saved research.":error.message;
+      }
+    }
     document.getElementById("memoryForm").addEventListener("submit",async event=>{
       event.preventDefault();
       const category=document.getElementById("category").value.trim();
@@ -196,7 +225,8 @@
         for(const source of result.sources||[])lines.push("\n"+source.title+"\n"+source.url+"\n"+(source.published||"Date unavailable")+" · "+(source.pageRead?"Page read":"Snippet only"));
         output.textContent=lines.join("\n");
         pendingResearchContext=String(result.summaryContext||"").slice(0,20000);
-        statusEl.textContent="Research ready — ask NOVA about these findings";
+        statusEl.textContent=result.knowledgeSaved?"Research saved to your private library":"Research ready; persistent library not connected";
+        await loadKnowledge();
       }catch(error){
         output.textContent=error.status===401?"Connect with your NOVA access token first.":error.message;
         statusEl.textContent="Research unavailable";
@@ -236,7 +266,9 @@
     }
     document.getElementById("emergencyStop").addEventListener("click",()=>activateEmergencyStop(true));
     document.getElementById("refresh").addEventListener("click",loadMemory);
+    document.getElementById("refreshKnowledge").addEventListener("click",loadKnowledge);
     loadMemory();
+    loadKnowledge();
     refreshEmergencyStatus();
   </script>
 </body>
