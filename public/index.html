@@ -803,7 +803,7 @@ $("#plusImage").onclick=()=>{$("#attachMenu").hidden=true;$("#settingsMenu").hid
 $("#plusVideo").onclick=()=>{$("#attachMenu").hidden=true;$("#settingsMenu").hidden=true;closeVoice();openMedia("video");};
 $("#adminNav").onclick=openAdminDashboard;
 $("#adminRefresh").onclick=loadAdmin;
-$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active");$("#guestButton").hidden=false;$("#guestButton").disabled=false;$("#guestButton").textContent="Continue as guest";};
+$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});guestSessionTask=null;guestChosen=false;$("#accountLabel").textContent="Guest";$("#loginGate").hidden=false;$("#googleButton").hidden=false;$("#logout").hidden=true;$("#adminToggle").hidden=true;$("#adminNav").hidden=true;$("#adminPanel").hidden=true;$("#adminNav").classList.remove("active");$("#guestButton").hidden=false;$("#guestButton").disabled=false;$("#guestButton").textContent="Continue as guest";};
 
 let mediaKind="image",mediaBusy=false,voiceMode=false,recognition=null,voiceActive=false;
 async function openMedia(kind){
