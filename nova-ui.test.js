@@ -12,6 +12,8 @@ test("NOVA browser script parses and includes bounded research and explicit hand
   assert.match(html, /id="handoff"/);
   assert.match(html, /Delete this saved memory/);
   assert.match(html, /pendingResearchContext/);
-  assert.match(html, /sessionStorage\.setItem\("nova_access_token"/);
+  assert.match(html, /credentials:"same-origin"/);
+  assert.match(html, /Please sign in to KingA\/S first/);
+  assert.doesNotMatch(html, /nova_access_token|accessToken|accessForm/);
   assert.match(html, /textContent=/);
 });
