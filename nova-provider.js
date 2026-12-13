@@ -20,7 +20,7 @@ export function getNovaProviderConfig(env = process.env) {
     provider: provider === "ollama" ? "self-hosted" : provider,
     apiKey,
     model,
-    endpoint: parsed.origin + parsed.pathname.replace(/\\/+$/, "") + "/chat/completions"
+    endpoint: parsed.origin + parsed.pathname.replace(/\/+$/, "") + "/chat/completions"
   });
 }
 
