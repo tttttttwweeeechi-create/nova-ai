@@ -21,7 +21,7 @@ test("NOVA browser script parses and includes bounded research and explicit hand
 
 test("KingA/S inline browser scripts parse", async () => {
   const html = await readFile(new URL("./public/index.html", import.meta.url), "utf8");
-  const scripts = [...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)]
+  const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
     .map(match => match[1])
     .filter(script => script.trim());
   assert.ok(scripts.length > 0, "KingA/S should contain inline browser scripts");
