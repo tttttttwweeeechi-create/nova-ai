@@ -70,6 +70,40 @@ export function createPinnedLookup(address, family) {
     }
   };
 }
+export async function readResponseTextBounded(response, maxBytes) {
+  const declared = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Search response exceeded the configured byte limit.");
+  }
+  if (!response.body?.getReader) {
+    const body = await response.text();
+    if (Buffer.byteLength(body, "utf8") > maxBytes) {
+      throw new Error("Search response exceeded the configured byte limit.");
+    }
+    return body;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel("Search response byte limit exceeded.");
+        throw new Error("Search response exceeded the configured byte limit.");
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+    return body;
+  } finally {
+    reader.releaseLock?.();
+  }
+}
+
 function requestPinned(url, address, family, signal, maxBytes) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === "https:" ? https : http;
@@ -184,7 +218,7 @@ function parseResults(html, provider) {
   }
   return out;
 }
-async function search(query, signal) {
+async function search(query, signal, options = {}) {
   const q = String(query || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!q) throw new Error("Please provide a topic to search for.");
   const normalize = items => (items || []).flatMap(item => {
@@ -199,7 +233,7 @@ async function search(query, signal) {
   const tavilyKey = String(process.env.TAVILY_API_KEY || "").trim();
   const braveKey = String(process.env.BRAVE_API_KEY || "").trim();
   const serperKey = String(process.env.SERPER_API_KEY || "").trim();
-  if (tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
+  if (!options.disableApiProviders && tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tavilyKey },
       body: JSON.stringify({ query: q, max_results: 10, search_depth: "advanced", include_answer: false }),
@@ -209,7 +243,7 @@ async function search(query, signal) {
     const data = await response.json();
     return normalize((data.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.content })));
   }});
-  if (braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
+  if (!options.disableApiProviders && braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
     const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(q) + "&count=10&safesearch=moderate", {
       headers: { "Accept": "application/json", "X-Subscription-Token": braveKey },
       redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
@@ -218,7 +252,7 @@ async function search(query, signal) {
     const data = await response.json();
     return normalize((data.web?.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.description })));
   }});
-  if (serperKey) apiProviders.push({ name: "Serper", run: async () => {
+  if (!options.disableApiProviders && serperKey) apiProviders.push({ name: "Serper", run: async () => {
     const response = await fetch("https://google.serper.dev/search", {
       method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": serperKey },
       body: JSON.stringify({ q, num: 10 }), redirect: "error",
@@ -231,6 +265,8 @@ async function search(query, signal) {
 
   const failures = [];
   const collected = [];
+  let searchBytesUsed = 0;
+  const maxSearchBytes = Math.max(1, Math.min(1_500_000, Number(options.maxSearchBytes) || MAX_SEARCH_BYTES));
   const addResults = (results, providerName) => {
     for (const result of results || []) {
       if (!collected.some(existing => existing.url === result.url)) {
@@ -291,8 +327,10 @@ async function search(query, signal) {
         redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
-      const body = await response.text();
-      if (body.length > MAX_SEARCH_BYTES) throw new Error("Search response exceeded size limit");
+      const remainingBytes = maxSearchBytes - searchBytesUsed;
+      if (remainingBytes <= 0) throw new Error("Total search response size limit reached");
+      const body = await readResponseTextBounded(response, remainingBytes);
+      searchBytesUsed += Buffer.byteLength(body, "utf8");
       if (/captcha|unusual traffic|anomaly/i.test(body.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
       const results = normalize(provider.parse(body));
       if (results.length) {
@@ -387,7 +425,7 @@ export function extractPublishedDate(html) {
   return null;
 }
 
-export async function researchForMessage(messages, signal) {
+export async function researchForMessage(messages, signal, options = {}) {
   const last = [...(Array.isArray(messages) ? messages : [])].reverse().find(m => m?.role === "user");
   const raw = typeof last?.content === "string" ? last.content :
     Array.isArray(last?.content) ? last.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
@@ -399,10 +437,12 @@ export async function researchForMessage(messages, signal) {
   const failures = [];
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
-      await search(searchQuery || message, signal);
-    const pageResults = await Promise.all(targets.slice(0, 8).map(async item => {
+      await search(searchQuery || message, signal, options);
+    const maxPages = Math.max(1, Math.min(8, Number(options.maxPages) || 8));
+    const maxPageBytes = Math.max(1, Math.min(MAX_PAGE_BYTES, Number(options.maxPageBytes) || MAX_PAGE_BYTES));
+    const pageResults = await Promise.all(targets.slice(0, maxPages).map(async item => {
       try {
-        const response = await safeGet(item.url, signal);
+        const response = await safeGet(item.url, signal, maxPageBytes);
         const type = String(response.headers["content-type"] || "").toLowerCase();
         if (!type.includes("text/html") && !type.includes("text/plain") && !type.includes("application/xhtml+xml"))
           throw new Error("Not a readable HTML or text page.");

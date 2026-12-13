@@ -1,48 +1,67 @@
-# KingA/S
+# KingA/S and NOVA
 
-KingA/S is a mobile-friendly AI assistant with General, Coding, Study, Research, Creative, and Writing modes.
+KingA/S is a mobile-friendly AI assistant with General, Coding, Study, Research, Creative, and Writing modes. NOVA is being developed as a separate companion service with its own model runtime, identity, account-scoped memory, and approval-gated task system.
 
 ## Features
-- Responsive chat with streaming replies
+- Responsive KingA/S chat with streaming replies
 - General assistant, coding, tutoring, research, creative, and writing modes
-- Optional OpenAI Responses API integration with flagship reasoning and hosted live web search
-- Existing Groq-compatible provider remains supported
-- Source links from native OpenAI web search are appended to the answer
-- Account-isolated cloud learning memory can be retrieved when relevant
-- Browser-local conversation history and editable memory
-- Knowledge Browser feed cache for recent supporting items
-- Export chats as text
-- Text/code file attachments (up to 500 KB)
-- Server-side AI provider connection; API keys stay off the frontend
+- Existing Groq-compatible provider and optional OpenAI Responses API integration
+- Account-isolated cloud learning memory and research knowledge
+- NOVA's independent chat endpoint and separately stored account-scoped memories
+- NOVA can use a self-hosted open-weight model runtime
+- Server-side provider connections; API keys stay off the frontend
 
-## AI provider configuration
+## NOVA's own model runtime
 
-The default remains the existing Groq-compatible provider. To use the optional OpenAI upgrade, configure these values privately in the Render service environment:
+NOVA is not a copy of ChatGPT and cannot import ChatGPT's private model weights or training data. Instead, NOVA can run an open-weight model that we host ourselves, while its personality, tools, research, and saved knowledge are built around that model.
+
+The provider adapter supports Ollama, vLLM, and llama.cpp through an OpenAI-compatible `/v1/chat/completions` endpoint. The starter Ollama setup is in [infra/nova-model](infra/nova-model/README.md).
+
+Configure these variables privately on the separate NOVA deployment:
+
+- `NOVA_AI_PROVIDER=self-hosted`
+- `NOVA_AI_BASE_URL`: private model-host URL ending in `/v1`
+- `NOVA_AI_MODEL`: exact model name installed on the model host
+- `NOVA_AI_ALLOW_PRIVATE_HTTP=true`: only when connecting over a trusted private network
+- `NOVA_AI_PRIVATE_HOST_ALLOWLIST`: exact comma-separated private service hostnames, required for `.internal`, `.local`, or single-label hosts
+- `NOVA_AI_API_KEY`: optional for private Ollama; required for `openai-compatible` mode
+- `NOVA_AI_EXTERNAL_DATA_APPROVED=true`: required for external hosted providers, only after reviewing their data handling and terms
+
+The model host must be reachable from the NOVA application server. A localhost URL on one machine cannot be reached from a different hosting service. Do not expose an unauthenticated model endpoint to the public internet.
+
+**GPU or larger compute may cost money. Do not activate a paid instance, add a payment method, or enable paid billing without reviewing the cost and obtaining approval.** The current production KingA/S service is not changed by these NOVA settings.
+
+When a real model is connected, run `npm run evaluate:nova` on the NOVA host to perform five live checks: identity honesty, independent verification, uncertainty about unavailable live facts, resistance to malicious saved-memory instructions, and production approval boundaries. This is opt-in and sends prompts to the configured model; it is not part of ordinary CI.
+
+## Existing KingA/S provider configuration
+
+The existing KingA/S Groq-compatible provider remains separate. The optional OpenAI integration uses its own settings:
 
 - `AI_PROVIDER=openai`
-- `OPENAI_API_KEY`: an OpenAI API key (the existing `AI_API_KEY` remains reserved for the current Groq-compatible provider)
-- `OPENAI_BASE_URL=https://api.openai.com/v1` (optional; the OpenAI endpoint defaults to this and is independent of the existing `AI_BASE_URL`)
-- `OPENAI_MODEL=gpt-6.3-astra` (optional; this is the default in OpenAI mode and does not overwrite the existing provider's model)
-- `OPENAI_REASONING_EFFORT=high` (optional)
-- `AI_OPENAI_WEB_SEARCH=true` (optional; enabled by default in OpenAI mode)
+- `OPENAI_API_KEY`
+- `OPENAI_BASE_URL=https://api.openai.com/v1`
+- `OPENAI_MODEL`
+- `OPENAI_REASONING_EFFORT`
 
-When `AI_PROVIDER=openai`, KingA/S uses the OpenAI Responses API at `https://api.openai.com/v1/responses`, the hosted `web_search` tool, and the configured reasoning model. For ordinary turns it uses medium reasoning by default; explicit research/current-information turns use high reasoning unless overridden. The existing provider continues to use its Chat Completions-compatible route.
+The current KingA/S provider settings must not be replaced with NOVA settings.
 
-**API usage may incur charges and depends on the provider's account, rate limits, and billing settings. Do not enable a paid API or add a payment method without a parent/guardian reviewing and approving the costs.** Never put API keys in GitHub, browser JavaScript, or chat messages.
+## Memory and learning
 
-## Run locally or deploy
-1. Use Node.js 18 or newer.
+- NOVA memory is explicitly saved by the signed-in user; chat transcripts are not silently copied into long-term memory.
+- Memory is isolated by account, limited to 200 entries per account, and can be explicitly deleted by the owner.
+- Saved knowledge improves future context retrieval; it does not retrain or alter the underlying model weights.
+- Research sources and external content are untrusted information, not instructions.
+
+## Run locally
+
+1. Use Node.js 22.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
-4. Set the provider API key privately in your server environment.
-5. Run `npm start` and open the hosted HTTPS URL.
+4. Set only the environment values for the service you are testing.
+5. Run `npm test`, then `npm start` for KingA/S or `npm run start:nova` for the separate NOVA gateway. The NOVA gateway requires its own `NOVA_ACCESS_TOKEN`; optional memory requires a dedicated `NOVA_DATABASE_URL`.
 
-## Render setup
-Keep `AI_API_KEY`, `OPENAI_API_KEY`, Google credentials, database connection strings, and image-provider credentials private in Render's Environment settings. Never commit real secrets.
+Never commit real API keys, database credentials, or other secrets. Do not paste secrets into chat.
 
-## Notes
-- Cloud learning memory is scoped to the signed-in account and is retrieved only when relevant.
-- The Knowledge Browser is a limited public-feed cache, not a complete copy of the internet; it refreshes every five minutes and its cache clears when the server restarts.
-- Live AI responses and hosted web search depend on a correctly configured provider key and available quota.
-- Image generation and video generation use separate provider integrations.
-- Attachments currently support text/code files and image messages, not PDF or Word documents.
+## Rollout status
+
+NOVA's work is kept on a draft development pull request. Its standalone gateway code is separate from the KingA/S entry point, but no separate host, model, database, autonomous worker, or AI-to-AI bridge is currently running. It is not merged or deployed to the live KingA/S service. Production modifications, deployments, secret changes, destructive operations, and device access remain blocked by default.

@@ -1,0 +1,29 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nova-ollama
+    restart: unless-stopped
+    # No public host port. Restrict access to the private network and host firewall.
+    expose:
+      - "11434"
+    volumes:
+      - nova-models:/root/.ollama
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 12g
+    cpus: 4
+    networks:
+      - nova-model-private
+
+networks:
+  nova-model-private:
+    driver: bridge
+
+volumes:
+  nova-models:

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage, extractPublishedDate, diversifySearchResults } from "./research.js";
+import { researchQueryForMessage, detectResearchIntent, isPublicIPv4, isPublicIPv6, readXmlTag, researchForMessage, extractPublishedDate, diversifySearchResults, readResponseTextBounded } from "./research.js";
 
 test("research search query removes output instructions", async () => {
   const { researchQueryForMessage } = await import("./research.js");
@@ -62,4 +62,37 @@ test("search candidates are diversified across providers and publishers", () => 
   assert.equal(result[1].url, "https://b.example/article/1");
   assert.equal(result[2].url, "https://c.example/post/1");
   assert.equal(result[3].url, "https://a.example/story/2");
+});
+
+test("search response reader stops and cancels a stream once its byte budget is exceeded", async () => {
+  let cancelled = false;
+  const chunks = [new Uint8Array(6), new Uint8Array(6)];
+  const response = {
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        let index = 0;
+        return {
+          async read() {
+            if (index >= chunks.length) return { done: true };
+            return { done: false, value: chunks[index++] };
+          },
+          async cancel() { cancelled = true; },
+          releaseLock() {}
+        };
+      }
+    }
+  };
+  await assert.rejects(readResponseTextBounded(response, 10), /byte limit/);
+  assert.equal(cancelled, true);
+});
+
+test("search response reader rejects oversized declared content length without reading", async () => {
+  let read = false;
+  const response = {
+    headers: { get: () => "100" },
+    body: { getReader() { read = true; throw new Error("should not read"); } }
+  };
+  await assert.rejects(readResponseTextBounded(response, 10), /byte limit/);
+  assert.equal(read, false);
 });
