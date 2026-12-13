@@ -93,7 +93,7 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
     body: "{not-json"
   });
   assert.equal(malformed.status, 400);
-  assert.match(malformed.headers.get("content-type"), /application\\/json/);
+  assert.match(malformed.headers.get("content-type"), /application\/json/);
 
   const oversized = await fetch(base + "/api/nova/bridge/handoff", {
     method: "POST",
