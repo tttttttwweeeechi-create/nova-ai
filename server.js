@@ -130,10 +130,6 @@ app.get("/icons/icon-:size.png", async (req, res) => {
   }
 });
 app.use(express.static(path.join(root, "public")));
-app.get("/nova", requireAuth, noGuests, (_req, res) => {
-  res.set("Cache-Control", "no-store");
-  res.sendFile(path.join(root, "nova-public", "nova.html"));
-});
 
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase(); // Configure explicitly in the deployment environment.
 const CREATOR_NAME = "Abraham Chimdi";
@@ -266,6 +262,11 @@ function validateProjectFiles(raw) {
 const noGuests = (req, res, next) => req.user?.role === "guest"
   ? res.status(403).json({ error: "Sign in to use this creation tool." })
   : next();
+
+app.get("/nova", requireAuth, noGuests, (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.sendFile(path.join(root, "nova-public", "nova.html"));
+});
 
 function decodeSearchText(value) {
   return String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
