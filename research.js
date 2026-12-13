@@ -231,6 +231,8 @@ async function search(query, signal, options = {}) {
 
   const failures = [];
   const collected = [];
+  let searchBytesUsed = 0;
+  const maxSearchBytes = Math.max(1, Math.min(1_500_000, Number(options.maxSearchBytes) || MAX_SEARCH_BYTES));
   const addResults = (results, providerName) => {
     for (const result of results || []) {
       if (!collected.some(existing => existing.url === result.url)) {
@@ -292,7 +294,8 @@ async function search(query, signal, options = {}) {
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const body = await response.text();
-      if (body.length > MAX_SEARCH_BYTES) throw new Error("Search response exceeded size limit");
+      searchBytesUsed += Buffer.byteLength(body, "utf8");
+      if (searchBytesUsed > maxSearchBytes) throw new Error("Total search response size limit reached");
       if (/captcha|unusual traffic|anomaly/i.test(body.slice(0, 50000))) throw new Error("Provider returned an anti-bot page");
       const results = normalize(provider.parse(body));
       if (results.length) {
@@ -400,9 +403,11 @@ export async function researchForMessage(messages, signal, options = {}) {
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
       await search(searchQuery || message, signal, options);
-    const pageResults = await Promise.all(targets.slice(0, 8).map(async item => {
+    const maxPages = Math.max(1, Math.min(8, Number(options.maxPages) || 8));
+    const maxPageBytes = Math.max(1, Math.min(MAX_PAGE_BYTES, Number(options.maxPageBytes) || MAX_PAGE_BYTES));
+    const pageResults = await Promise.all(targets.slice(0, maxPages).map(async item => {
       try {
-        const response = await safeGet(item.url, signal);
+        const response = await safeGet(item.url, signal, maxPageBytes);
         const type = String(response.headers["content-type"] || "").toLowerCase();
         if (!type.includes("text/html") && !type.includes("text/plain") && !type.includes("application/xhtml+xml"))
           throw new Error("Not a readable HTML or text page.");
