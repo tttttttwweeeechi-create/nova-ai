@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-force-exit",
+    "test": "node --check nova-server.js && node --test --test-force-exit",
     "start:nova": "node nova-server.js"
   },
   "dependencies": {
