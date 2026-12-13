@@ -54,10 +54,10 @@ The current KingA/S provider settings must not be replaced with NOVA settings.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env`.
 4. Set only the environment values for the service you are testing.
-5. Run `npm test`, then `npm start`.
+5. Run `npm test`, then `npm start` for KingA/S or `npm run start:nova` for the separate NOVA gateway. The NOVA gateway requires its own `NOVA_ACCESS_TOKEN`; optional memory requires a dedicated `NOVA_DATABASE_URL`.
 
 Never commit real API keys, database credentials, or other secrets. Do not paste secrets into chat.
 
 ## Rollout status
 
-NOVA's work is kept on a draft development pull request. It is not merged or deployed to the live KingA/S service. Production modifications, deployments, secret changes, destructive operations, and device access remain blocked by default.
+NOVA's work is kept on a draft development pull request. Its standalone gateway code is separate from the KingA/S entry point, but no separate host, model, database, autonomous worker, or AI-to-AI bridge is currently running. It is not merged or deployed to the live KingA/S service. Production modifications, deployments, secret changes, destructive operations, and device access remain blocked by default.
