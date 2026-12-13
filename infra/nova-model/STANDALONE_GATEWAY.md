@@ -8,6 +8,7 @@ NOVA has a separate Node.js entry point: `node nova-server.js`. The KingA/S entr
 - `NOVA_OWNER_EMAIL`: optional account label used to scope NOVA's private memory. Defaults to `owner@nova.local`.
 - `NOVA_DATABASE_URL`: optional dedicated NOVA PostgreSQL database. The startup guard compares PostgreSQL host, port, and database name to reject reuse of KingA/S storage even if credentials or query options differ. If absent, memory reports unavailable rather than using KingA/S storage.
 - `NOVA_AI_PROVIDER`, `NOVA_AI_BASE_URL`, `NOVA_AI_MODEL`, and optional `NOVA_AI_API_KEY`: model connection settings. For private HTTP hostnames, also set `NOVA_AI_ALLOW_PRIVATE_HTTP=true` and list the exact hostname in `NOVA_AI_PRIVATE_HOST_ALLOWLIST`.
+- External hosted providers using `NOVA_AI_PROVIDER=openai-compatible` require `NOVA_AI_EXTERNAL_DATA_APPROVED=true` after the owner reviews the provider's data handling. Do not send secrets or private personal information to a free-tier provider unless its terms and data practices are acceptable.
 
 ## Run
 
