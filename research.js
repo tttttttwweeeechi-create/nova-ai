@@ -184,7 +184,7 @@ function parseResults(html, provider) {
   }
   return out;
 }
-async function search(query, signal) {
+async function search(query, signal, options = {}) {
   const q = String(query || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!q) throw new Error("Please provide a topic to search for.");
   const normalize = items => (items || []).flatMap(item => {
@@ -199,7 +199,7 @@ async function search(query, signal) {
   const tavilyKey = String(process.env.TAVILY_API_KEY || "").trim();
   const braveKey = String(process.env.BRAVE_API_KEY || "").trim();
   const serperKey = String(process.env.SERPER_API_KEY || "").trim();
-  if (tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
+  if (!options.disableApiProviders && tavilyKey) apiProviders.push({ name: "Tavily", run: async () => {
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tavilyKey },
       body: JSON.stringify({ query: q, max_results: 10, search_depth: "advanced", include_answer: false }),
@@ -209,7 +209,7 @@ async function search(query, signal) {
     const data = await response.json();
     return normalize((data.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.content })));
   }});
-  if (braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
+  if (!options.disableApiProviders && braveKey) apiProviders.push({ name: "Brave Search", run: async () => {
     const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(q) + "&count=10&safesearch=moderate", {
       headers: { "Accept": "application/json", "X-Subscription-Token": braveKey },
       redirect: "error", signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10000)])
@@ -218,7 +218,7 @@ async function search(query, signal) {
     const data = await response.json();
     return normalize((data.web?.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.description })));
   }});
-  if (serperKey) apiProviders.push({ name: "Serper", run: async () => {
+  if (!options.disableApiProviders && serperKey) apiProviders.push({ name: "Serper", run: async () => {
     const response = await fetch("https://google.serper.dev/search", {
       method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": serperKey },
       body: JSON.stringify({ q, num: 10 }), redirect: "error",
@@ -387,7 +387,7 @@ export function extractPublishedDate(html) {
   return null;
 }
 
-export async function researchForMessage(messages, signal) {
+export async function researchForMessage(messages, signal, options = {}) {
   const last = [...(Array.isArray(messages) ? messages : [])].reverse().find(m => m?.role === "user");
   const raw = typeof last?.content === "string" ? last.content :
     Array.isArray(last?.content) ? last.content.filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
@@ -399,7 +399,7 @@ export async function researchForMessage(messages, signal) {
   const failures = [];
   try {
     const targets = urls.length ? urls.map(url => ({ title: url, url })) :
-      await search(searchQuery || message, signal);
+      await search(searchQuery || message, signal, options);
     const pageResults = await Promise.all(targets.slice(0, 8).map(async item => {
       try {
         const response = await safeGet(item.url, signal);
