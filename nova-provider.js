@@ -1,20 +1,26 @@
-// NOVA's independent OpenAI-compatible model connection.
-// Credentials are supplied by the hosting environment and never returned to callers.
+// NOVA's model connection. Self-hosted Ollama/vLLM/llama.cpp endpoints can use
+// the OpenAI-compatible /v1/chat/completions interface. Secrets stay server-side.
 export function getNovaProviderConfig(env = process.env) {
+  const provider = String(env.NOVA_AI_PROVIDER || "self-hosted").trim().toLowerCase();
   const apiKey = String(env.NOVA_AI_API_KEY || "").trim();
   const model = String(env.NOVA_AI_MODEL || "").trim();
   const rawBaseUrl = String(env.NOVA_AI_BASE_URL || "").trim();
-  if (!apiKey || !model || !rawBaseUrl) return null;
+  if (!["self-hosted", "ollama", "openai-compatible"].includes(provider)) return null;
+  if (!model || !rawBaseUrl) return null;
+  if (provider === "openai-compatible" && !apiKey) return null;
 
   let parsed;
   try { parsed = new URL(rawBaseUrl); } catch { return null; }
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-      parsed.search || parsed.hash) return null;
+  const allowPrivateHttp = String(env.NOVA_AI_ALLOW_PRIVATE_HTTP || "").toLowerCase() === "true";
+  if ((parsed.protocol !== "https:" && !(parsed.protocol === "http:" && allowPrivateHttp)) ||
+      parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  if (!parsed.hostname) return null;
 
   return Object.freeze({
+    provider: provider === "ollama" ? "self-hosted" : provider,
     apiKey,
     model,
-    endpoint: parsed.origin + parsed.pathname.replace(/\/+$/, "") + "/chat/completions"
+    endpoint: parsed.origin + parsed.pathname.replace(/\\/+$/, "") + "/chat/completions"
   });
 }
 
@@ -40,12 +46,11 @@ export async function requestNovaCompletion({
     return { role, content: message.content.slice(0, 12000) };
   });
 
+  const headers = { "Content-Type": "application/json" };
+  if (config.apiKey) headers.Authorization = "Bearer " + config.apiKey;
   const response = await fetchImpl(config.endpoint, {
     method: "POST",
-    headers: {
-      "Authorization": "Bearer " + config.apiKey,
-      "Content-Type": "application/json"
-    },
+    headers,
     signal,
     body: JSON.stringify({
       model: config.model,
@@ -58,7 +63,6 @@ export async function requestNovaCompletion({
   });
 
   if (!response.ok) {
-    // Do not expose provider response bodies: they may contain sensitive diagnostics.
     throw new Error("NOVA's model provider returned HTTP " + response.status + ".");
   }
 
@@ -73,6 +77,7 @@ export async function requestNovaCompletion({
 
   return {
     available: true,
+    provider: config.provider || "openai-compatible",
     model: config.model,
     content: content.trim(),
     usage: data.usage && typeof data.usage === "object" ? data.usage : null
