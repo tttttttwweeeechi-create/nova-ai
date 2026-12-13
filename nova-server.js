@@ -7,12 +7,14 @@ import { fileURLToPath } from "node:url";
 import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
 import { getNovaProviderConfig } from "./nova-provider.js";
+import { createNovaKillSwitch } from "./nova-kill-switch.js";
 
 dotenv.config();
 const app = express();
 const root = path.dirname(fileURLToPath(import.meta.url));
 const accessToken = String(process.env.NOVA_ACCESS_TOKEN || "");
 const ownerEmail = String(process.env.NOVA_OWNER_EMAIL || "owner@nova.local").trim().toLowerCase();
+const killSwitch = createNovaKillSwitch({ initiallyStopped: process.env.NOVA_KILL_SWITCH === "true" });
 
 if (accessToken.length < 32) {
   throw new Error("NOVA_ACCESS_TOKEN must be configured with at least 32 characters.");
@@ -76,7 +78,8 @@ app.get("/nova.html", (_req, res) => res.sendFile(path.join(root, "nova-public",
 app.use("/api/nova", createNovaRouter({
   requireAuth: requireNovaAuth,
   noGuests,
-  pool
+  pool,
+  killSwitch
 }));
 app.use("/api", (_req, res) => res.status(404).json({ error: "NOVA API endpoint not found." }));
 app.use((error, req, res, next) => {
