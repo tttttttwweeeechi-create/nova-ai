@@ -23,6 +23,7 @@
     .memory-grid{display:grid;grid-template-columns:1fr 2fr auto;gap:8px}.memory input{min-width:0;background:#0c1726;border:1px solid #344a64;border-radius:10px;padding:10px;color:#fff;font:inherit}
     #saved{display:flex;flex-direction:column;gap:7px;margin-top:12px}.entry{font-size:12px;color:#c4d2e3;background:#0e1928;border-radius:10px;padding:9px;white-space:pre-wrap}
     .hint{color:#90a2bb;font-size:12px;line-height:1.5;margin:0}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .memory-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.memory-row button{padding:6px 9px;font-size:11px;background:#563b45}
     @media(max-width:600px){.app{padding-left:10px;padding-right:10px}#messages{max-height:none;min-height:42vh}.memory-grid{grid-template-columns:1fr}.composer{padding:9px}.bubble{max-width:94%}}
   </style>
 </head>
@@ -35,7 +36,7 @@
     <section class="panel memory">
       <div class="toolbar"><h2>Separate NOVA access</h2><button class="secondary" id="logout" type="button">Disconnect</button></div>
       <form id="accessForm" class="memory-grid">
-        <input id="accessToken" type="password" autocomplete="current-password" placeholder="NOVA access token" aria-label="NOVA access token" required>
+        <input id="accessToken" type="password" autocomplete="off" placeholder="NOVA access token" aria-label="NOVA access token" required>
         <button type="submit">Connect</button>
       </form>
       <p class="hint">This token belongs only to NOVA. Never use your KingA/S or Google password here.</p>
@@ -122,8 +123,16 @@
         const result=await api("/memory");saved.textContent="";
         if(!result.entries.length){saved.textContent="No saved memories yet.";return}
         for(const item of result.entries){
-          const el=document.createElement("div");el.className="entry";
-          el.textContent="["+item.category+"] "+item.content;saved.appendChild(el);
+          const el=document.createElement("div");el.className="entry memory-row";
+          const label=document.createElement("span");label.textContent="["+item.category+"] "+item.content;
+          const remove=document.createElement("button");remove.type="button";remove.textContent="Delete";
+          remove.addEventListener("click",async()=>{
+            if(!confirm("Delete this saved memory?"))return;
+            remove.disabled=true;
+            try{await api("/memory/"+encodeURIComponent(item.id),{method:"DELETE"});await loadMemory();}
+            catch(error){remove.disabled=false;label.textContent+=" (Delete failed: "+error.message+")";}
+          });
+          el.append(label,remove);saved.appendChild(el);
         }
       }catch(error){saved.textContent=error.status===401?"Connect with your NOVA access token to access memory.":error.message}
     }
@@ -150,7 +159,14 @@
     document.getElementById("logout").addEventListener("click",()=>{
       sessionStorage.removeItem("nova_access_token");accessToken="";
       document.getElementById("accessToken").value="";
-      addBubble("Disconnected from NOVA.","system");
+      history.length=0;pendingResearchContext="";lastAssistantReply="";
+      messagesEl.textContent="";addBubble("Disconnected from NOVA. Local chat and research context cleared.","system");
+      document.getElementById("saved").textContent="Connect to view saved memories.";
+      document.getElementById("researchResults").textContent="";
+      document.getElementById("researchResults").style.display="none";
+      document.getElementById("handoffResult").textContent="";
+      document.getElementById("handoffResult").style.display="none";
+      document.getElementById("handoff").disabled=true;
     });
 
     document.getElementById("researchForm").addEventListener("submit",async event=>{
