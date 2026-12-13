@@ -32,6 +32,14 @@
       <div><h1>NOVA</h1><div class="sub">Independent research & engineering companion</div></div>
       <span class="status" id="status">Development build</span>
     </header>
+    <section class="panel memory">
+      <div class="toolbar"><h2>Separate NOVA access</h2><button class="secondary" id="logout" type="button">Disconnect</button></div>
+      <form id="accessForm" class="memory-grid">
+        <input id="accessToken" type="password" autocomplete="current-password" placeholder="NOVA access token" aria-label="NOVA access token" required>
+        <button type="submit">Connect</button>
+      </form>
+      <p class="hint">This token belongs only to NOVA. Never use your KingA/S or Google password here.</p>
+    </section>
     <section class="panel" id="messages" aria-live="polite">
       <div class="bubble assistant">Hello. I'm NOVA. I can reason independently and use memories you explicitly choose to save. My self-hosted model must be connected before I can answer.</div>
     </section>
@@ -67,8 +75,10 @@
       messagesEl.scrollTop=messagesEl.scrollHeight;
       return el;
     }
+    let accessToken=sessionStorage.getItem("nova_access_token")||"";
+    document.getElementById("accessToken").value=accessToken;
     async function api(path,options={}){
-      const response=await fetch("/api/nova"+path,{...options,credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})}});
+      const response=await fetch("/api/nova"+path,{...options,credentials:"same-origin",headers:{"Content-Type":"application/json",...(accessToken?{Authorization:"Bearer "+accessToken}:{}),...(options.headers||{})}});
       let data={};try{data=await response.json()}catch{}
       if(!response.ok){const error=new Error(data.error||"Request failed");error.status=response.status;throw error}
       return data;
@@ -112,8 +122,21 @@
         await loadMemory();
       }catch(error){addBubble(error.status===401?"Sign in to KingA/S first.":error.message,"system")}
     });
+    document.getElementById("accessForm").addEventListener("submit",event=>{
+      event.preventDefault();
+      accessToken=document.getElementById("accessToken").value.trim();
+      if(!accessToken)return;
+      sessionStorage.setItem("nova_access_token",accessToken);
+      addBubble("NOVA access token saved for this browser session.","system");
+      loadMemory();
+    });
+    document.getElementById("logout").addEventListener("click",()=>{
+      sessionStorage.removeItem("nova_access_token");accessToken="";
+      document.getElementById("accessToken").value="";
+      addBubble("Disconnected from NOVA.","system");
+    });
     document.getElementById("refresh").addEventListener("click",loadMemory);
-    loadMemory();
+    if(accessToken)loadMemory();
   </script>
 </body>
 </html>
