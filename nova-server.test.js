@@ -59,4 +59,27 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
   assert.equal(accepted.status, 503); // Correct token; memory is intentionally unconfigured in this smoke test.
   const body = await accepted.json();
   assert.match(body.error, /memory is not connected/i);
+
+  const handoff = await fetch(base + "/api/nova/bridge/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ content: "Independent finding for review.", target: "chatgpt" })
+  });
+  assert.equal(handoff.status, 200);
+  const packet = (await handoff.json()).packet;
+  assert.equal(packet.protocol, "nova-handoff-v1");
+  assert.equal(packet.delivery, "manual-export");
+  assert.match(packet.note, /has not been delivered/);
+
+  const diagnostics = await fetch(base + "/api/nova/bridge/kingas/health", {
+    headers: { Authorization: "Bearer " + token }
+  });
+  assert.equal(diagnostics.status, 503);
+
+  const research = await fetch(base + "/api/nova/research", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ query: "test topic" })
+  });
+  assert.equal(research.status, 503);
 });
