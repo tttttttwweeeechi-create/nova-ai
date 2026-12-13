@@ -61,11 +61,14 @@ app.get("/health", (_req, res) => {
   const modelConfigured = Boolean(getNovaProviderConfig());
   return res.status(200).json({
     service: "NOVA",
-    status: modelConfigured ? "ready" : "degraded",
+    // Configuration is not proof that a model process is reachable. Keep
+    // gateway health separate from model readiness until a real probe succeeds.
+    status: "online",
     gatewayReady: true,
     separatedFromKingAS: true,
     memoryConfigured: Boolean(pool),
-    modelConfigured
+    modelConfigured,
+    modelStatus: modelConfigured ? "configured_unverified" : "not_configured"
   });
 });
 app.get("/", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
