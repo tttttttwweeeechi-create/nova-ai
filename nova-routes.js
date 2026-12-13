@@ -158,6 +158,9 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
     while (messages.length && messages[0].role !== "user") messages.shift();
     if (!messages.length) return res.status(400).json({ error: "Start with a user message." });
 
+    const researchContext = typeof req.body?.researchContext === "string"
+      ? req.body.researchContext.slice(0, 20000)
+      : "";
     try {
       const config = getNovaProviderConfig();
       if (!config) return res.status(503).json({
@@ -175,7 +178,7 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
         }
       }
       const profile = createNovaProfile();
-      const systemPrompt = buildNovaSystemPrompt({ profile, memories });
+      const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext });
       const result = await requestNovaCompletion({
         config,
         messages: messages.slice(-12),
