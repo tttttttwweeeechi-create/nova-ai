@@ -181,9 +181,18 @@
       container.textContent="Loading…";
       try{
         const control=await api("/control/status");
-        status.textContent=control.backgroundResearchEnabled
-          ?"Background research is enabled. Watches run within strict limits while this app process is awake."
-          :"Watches can be saved, but background research is currently off. It requires a separate NOVA database and explicit scheduler enablement.";
+        const modelState=control.modelChatEnabled
+          ?"NOVA chat is enabled, but the model host still needs a successful live connection test."
+          :control.modelProviderConfigured
+            ?"Model settings are present, but NOVA chat is not enabled yet."
+            :"NOVA's independent model host is not configured yet.";
+        const storageState=control.dedicatedDatabaseConfigured
+          ?"Dedicated NOVA database URL is configured; database reachability is not yet verified."
+          :"Dedicated NOVA database is not connected. KingA/S storage is kept separate.";
+        const researchState=control.backgroundResearchEnabled
+          ?"Background research is enabled, subject to free-host sleep and strict limits."
+          :"Background research is off until the dedicated database and both scheduler switches are configured.";
+        status.textContent=modelState+" "+storageState+" "+researchState;
         const result=await api("/research/watches");
         container.textContent="";
         if(!result.watches.length){container.textContent="No scheduled topics yet.";return}

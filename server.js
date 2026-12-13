@@ -695,6 +695,8 @@ app.use("/api/nova", createNovaRouter({
   requireOwner,
   noGuests,
   pool: novaPool,
+  modelProviderConfigured: Boolean(getNovaProviderConfig()),
+  modelChatEnabled: process.env.NOVA_CHAT_ENABLED === "true" && Boolean(getNovaProviderConfig()),
   completeWithNovaProvider: process.env.NOVA_CHAT_ENABLED === "true" && getNovaProviderConfig() ? completeNovaWithIndependentProvider : null,
   killSwitch: novaKillSwitch
 }));
