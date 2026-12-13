@@ -25,3 +25,11 @@ The service exposes `/health`, `/` (NOVA interface), and authenticated `/api/nov
 - The model endpoint and token must be configured separately.
 - This code does not provision infrastructure, create a separate cloud account/VM, or enforce host-level network isolation. Those remain deployment requirements.
 - No autonomous worker or KingA/S diagnostics bridge is enabled by this gateway yet.
+
+## Bounded capabilities
+
+- `POST /api/nova/research` accepts an explicit user question only. It uses free public search fallbacks, no configured paid search API keys, one concurrent task, five requests per process-hour, a 30-second timeout, at most eight pages, a 375 KB page cap, and a 1 MB search-response cap (4 MB combined upper bound). The process-local hourly counter resets on restart, so it is a prototype quota, not a durable billing or abuse control.
+- `GET /api/nova/bridge/kingas/health` reads only the public `/health` status. It requires `NOVA_CONTAINMENT_ENABLED=true`, `NOVA_KINGAS_DIAGNOSTICS_APPROVED=true`, `NOVA_KINGAS_HEALTH_URL`, and an exact matching `NOVA_KINGAS_HEALTH_HOST`. Only HTTPS is accepted, redirects are not followed, DNS results must all be public, and the response is reduced to an allowlisted status. It does not read admin diagnostics, user data, databases, or production logs.
+- `POST /api/nova/bridge/handoff` returns a bounded `nova-handoff-v1` packet. Its delivery mode is `manual-export`; it is not automatically sent to ChatGPT or another assistant.
+
+Set `NOVA_KILL_SWITCH=true` to deny bounded research and the diagnostics bridge. These switches do not create a background worker. No autonomous worker runs on a free sleeping web tier.
