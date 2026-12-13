@@ -1,0 +1,13 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nova-ollama
+    restart: unless-stopped
+    # Localhost-only by default. Do not expose the model server publicly.
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - nova-models:/root/.ollama
+
+volumes:
+  nova-models:
