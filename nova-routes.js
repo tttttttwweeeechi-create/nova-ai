@@ -6,7 +6,7 @@ import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 
-export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithKingAsProvider = null, killSwitch = null }) {
+export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next) => res.status(403).json({ error: "Owner access required." }), noGuests, pool = null, completeWithNovaProvider = null, killSwitch = null }) {
   const router = express.Router();
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
@@ -217,9 +217,9 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
       ? req.body.researchContext.slice(0, 20000)
       : "";
     try {
-      if (typeof completeWithKingAsProvider !== "function") return res.status(503).json({
+      if (typeof completeWithNovaProvider !== "function") return res.status(503).json({
         available: false,
-        error: "NOVA's shared KingA/S model connection is not available."
+        error: "NOVA's own model runtime is not configured or available."
       });
       let memories = [];
       let memoryAvailable = false;
@@ -233,7 +233,7 @@ export function createNovaRouter({ requireAuth, requireOwner = (_req, res, next)
       }
       const profile = createNovaProfile();
       const systemPrompt = buildNovaSystemPrompt({ profile, memories, researchContext });
-      const result = await completeWithKingAsProvider({
+      const result = await completeWithNovaProvider({
         messages: messages.slice(-12),
         systemPrompt,
         signal: operationSignal(60000)
