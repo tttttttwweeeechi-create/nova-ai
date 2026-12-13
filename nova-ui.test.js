@@ -17,3 +17,15 @@ test("NOVA browser script parses and includes bounded research and explicit hand
   assert.doesNotMatch(html, /nova_access_token|accessToken|accessForm/);
   assert.match(html, /textContent=/);
 });
+
+
+test("KingA/S inline browser scripts parse", async () => {
+  const html = await readFile(new URL("./public/index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)]
+    .map(match => match[1])
+    .filter(script => script.trim());
+  assert.ok(scripts.length > 0, "KingA/S should contain inline browser scripts");
+  scripts.forEach((script, index) => {
+    assert.doesNotThrow(() => new vm.Script(script), `KingA/S inline script #${index + 1} must parse`);
+  });
+});
