@@ -5,6 +5,7 @@ import pg from "pg";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNovaRouter } from "./nova-routes.js";
+import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
 
 dotenv.config();
 const app = express();
@@ -15,11 +16,7 @@ const ownerEmail = String(process.env.NOVA_OWNER_EMAIL || "owner@nova.local").tr
 if (accessToken.length < 32) {
   throw new Error("NOVA_ACCESS_TOKEN must be configured with at least 32 characters.");
 }
-if (process.env.NOVA_DATABASE_URL &&
-    process.env.DATABASE_URL &&
-    process.env.NOVA_DATABASE_URL === process.env.DATABASE_URL) {
-  throw new Error("NOVA_DATABASE_URL must be a separate database, not KingA/S DATABASE_URL.");
-}
+assertSeparateNovaDatabase();
 
 const { Pool } = pg;
 const pool = process.env.NOVA_DATABASE_URL
