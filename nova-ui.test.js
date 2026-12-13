@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 test("NOVA browser script parses and includes bounded research and explicit handoff controls", async () => {
   const html = await readFile(new URL("./nova-public/nova.html", import.meta.url), "utf8");
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
+  const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
   assert.equal(scripts.length, 1);
   new vm.Script(scripts[0][1]);
   assert.match(html, /id="researchForm"/);
