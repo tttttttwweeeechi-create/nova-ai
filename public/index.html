@@ -492,7 +492,14 @@ body,.app{height:var(--kingas-visible-height,100dvh)!important;min-height:0}
      const d=await r.json().catch(()=>({}));
      if(!r.ok||!d.user)throw Error(d.error||"Google sign-in failed.");
      const user=await confirmSession(["user","admin"]);
+     window.__kingasAuthenticatedUser=user;
      window.dispatchEvent(new CustomEvent("kingas-authenticated",{detail:user}));
+     // Keep the verified login from depending on the main app script's listener.
+     const gate=document.getElementById("loginGate");
+     if(gate&&!gate.hidden){
+      gate.hidden=true;
+      if(typeof window.showAccount==="function")window.showAccount(user);
+     }
      say("Google sign-in successful.");
     }catch(e){say(e.name==="AbortError"?"Google sign-in timed out. Please try again.":(e.message||"Google sign-in failed."))}
    }});
