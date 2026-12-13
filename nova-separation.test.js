@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("KingA/S entry point no longer mounts NOVA routes", async () => {
+test("KingA/S clone mounts NOVA behind the signed-in account and a separate database", async () => {
   const source = await readFile(new URL("./server.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /createNovaRouter/);
-  assert.doesNotMatch(source, /\/api\/nova/);
+  assert.match(source, /import\s+\{\s*createNovaRouter\s*\}\s+from\s+["']\.\/nova-routes\.js["']/);
+  assert.match(source, /import\s+\{\s*assertSeparateNovaDatabase\s*\}\s+from\s+["']\.\/nova-db-safety\.js["']/);
+  assert.match(source, /assertSeparateNovaDatabase\(\)/);
+  assert.match(source, /const novaPool = process\.env\.NOVA_DATABASE_URL \?/);
+  assert.match(source, /app\.use\(["']\/api\/nova["'],\s*createNovaRouter\(\{\s*requireAuth,\s*noGuests,\s*pool:\s*novaPool\s*\}\)\)/);
+  assert.match(source, /app\.get\(["']\/nova["'],\s*requireAuth,\s*noGuests/);
 });
 
 test("standalone NOVA server does not import KingA/S server internals", async () => {
