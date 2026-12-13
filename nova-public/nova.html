@@ -24,6 +24,7 @@
     #saved{display:flex;flex-direction:column;gap:7px;margin-top:12px}.entry{font-size:12px;color:#c4d2e3;background:#0e1928;border-radius:10px;padding:9px;white-space:pre-wrap}
     .hint{color:#90a2bb;font-size:12px;line-height:1.5;margin:0}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
     .memory-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.memory-row button{padding:6px 9px;font-size:11px;background:#563b45}
+    .danger{background:#a83242}.danger:disabled{background:#63313a}.stop-panel{padding:14px;border-color:#70404a}.stop-copy{font-size:12px;color:#d0aeb4;line-height:1.5;margin:8px 0 0}
     @media(max-width:600px){.app{padding-left:10px;padding-right:10px}#messages{max-height:none;min-height:42vh}.memory-grid{grid-template-columns:1fr}.composer{padding:9px}.bubble{max-width:94%}}
   </style>
 </head>
@@ -36,6 +37,10 @@
     <section class="panel memory">
       <div class="toolbar"><h2>KingA/S account connection</h2><button class="secondary" id="logout" type="button">Clear chat</button></div>
       <p class="hint">NOVA uses your existing signed-in KingA/S session. It has a separate model configuration and, when connected, its own database. It does not need a second access token.</p>
+    </section>
+    <section class="panel stop-panel" id="emergencyPanel" hidden>
+      <div class="toolbar"><div><h2>Emergency control</h2><p class="stop-copy" id="stopStatus">Checking owner control…</p></div><button class="danger" id="emergencyStop" type="button">STOP NOVA</button></div>
+      <p class="stop-copy">Stops new NOVA requests and cancels supported in-progress work. Restarting the service can clear a temporary stop unless the operator enables the persistent host switch.</p>
     </section>
     <section class="panel" id="messages" aria-live="polite">
       <div class="bubble assistant">Hello. I'm NOVA. The chat model is currently switched off until its usage costs are verified. The NOVA interface is integrated, but sending messages is disabled by default.</div>
@@ -184,8 +189,46 @@
         output.textContent=error.status===401?"Connect with your NOVA access token first.":error.message;
       }
     });
+    async function refreshEmergencyStatus(){
+      const panel=document.getElementById("emergencyPanel");
+      const stopButton=document.getElementById("emergencyStop");
+      const stopStatus=document.getElementById("stopStatus");
+      try{
+        const result=await api("/control/status");
+        panel.hidden=false;
+        if(result.stopped){
+          stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
+          stopButton.disabled=true;
+          stopButton.textContent="STOPPED";
+          document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(button=>button.disabled=true);
+          statusEl.textContent="Emergency stop active";
+        }else{
+          stopStatus.textContent="System active. This control is restricted to the account owner.";
+        }
+      }catch(error){
+        panel.hidden=true;
+      }
+    }
+    document.getElementById("emergencyStop").addEventListener("click",async()=>{
+      if(!confirm("Emergency-stop NOVA now? New requests will be blocked and supported in-progress work will be cancelled. An operator restart will be required."))return;
+      const button=document.getElementById("emergencyStop");
+      const stopStatus=document.getElementById("stopStatus");
+      button.disabled=true;button.textContent="STOPPING…";
+      try{
+        await api("/control/stop",{method:"POST",body:JSON.stringify({})});
+        stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
+        button.textContent="STOPPED";
+        document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(control=>control.disabled=true);
+        statusEl.textContent="Emergency stop active";
+        addBubble("Owner emergency stop activated. NOVA capabilities are now blocked.","system");
+      }catch(error){
+        button.disabled=false;button.textContent="STOP NOVA";
+        stopStatus.textContent="Stop failed: "+error.message;
+      }
+    });
     document.getElementById("refresh").addEventListener("click",loadMemory);
     loadMemory();
+    refreshEmergencyStatus();
   </script>
 </body>
 </html>
