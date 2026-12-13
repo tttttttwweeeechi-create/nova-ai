@@ -29,7 +29,8 @@ test("provider config accepts HTTPS and rejects unsafe or unapproved HTTP URLs",
     NOVA_AI_PROVIDER: "openai-compatible",
     NOVA_AI_API_KEY: "key",
     NOVA_AI_MODEL: "model",
-    NOVA_AI_BASE_URL: "https://provider.example/v1/"
+    NOVA_AI_BASE_URL: "https://provider.example/v1/",
+    NOVA_AI_EXTERNAL_DATA_APPROVED: "true"
   });
   assert.equal(valid.endpoint, "https://provider.example/v1/chat/completions");
   assert.equal(getNovaProviderConfig({
@@ -148,4 +149,13 @@ test("model provider rejects oversized streamed responses and cancels the body",
     fetchImpl: async () => ({ ok: true, headers: { get: () => null }, body })
   }), /size limit/);
   assert.equal(cancelled, true);
+});
+
+test("external model providers require explicit review of their data policy", () => {
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_PROVIDER: "openai-compatible",
+    NOVA_AI_API_KEY: "test-key",
+    NOVA_AI_MODEL: "model",
+    NOVA_AI_BASE_URL: "https://provider.example/v1"
+  }), null);
 });
