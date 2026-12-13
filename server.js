@@ -21,6 +21,8 @@ import { evaluateAnswerQuality } from "./brain-evaluator.js";
 import { normalizeAdminEmail, isValidAdminEmail, canManageAdminList, canRemoveAdmin } from "./admin-access.js";
 import { estimateTokenCount, normalizeProviderUsage, buildUsageRecord } from "./usage-meter.js";
 import { normalizeResearchSources, assessEvidenceCoverage, buildEvidenceReviewInstructions, buildKnowledgeRecallContext } from "./brain-learning.js";
+import { createNovaRouter } from "./nova-routes.js";
+import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
 
 dotenv.config();
 const app = express();
