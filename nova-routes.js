@@ -51,7 +51,12 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null }) {
       const result = await researchForMessage(
         [{ role: "user", content: "Search the web for " + query }],
         AbortSignal.timeout(30000),
-        { disableApiProviders: true }
+        {
+          disableApiProviders: true,
+          maxPages: 8,
+          maxPageBytes: 375000,
+          maxSearchBytes: 1000000
+        }
       );
       const sources = (result.sources || []).slice(0, 8).map(source => ({
         title: String(source.title || "").slice(0, 240),
