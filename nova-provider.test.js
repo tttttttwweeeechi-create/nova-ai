@@ -9,7 +9,7 @@ const config = {
 };
 
 test("provider stays unavailable until all server-side settings exist", () => {
-  assert.equal(getNovaProviderConfig({}).available, undefined);
+  assert.equal(getNovaProviderConfig({}), null);
   assert.equal(getNovaProviderConfig({ NOVA_AI_API_KEY: "key", NOVA_AI_MODEL: "model" }), null);
 });
 
