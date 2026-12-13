@@ -47,6 +47,9 @@ function requireNovaAuth(req, res, next) {
   next();
 }
 const noGuests = (_req, _res, next) => next();
+const requireNovaOwner = (req, res, next) => req.user?.role === "owner"
+  ? next()
+  : res.status(403).json({ error: "Owner access required." });
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -77,6 +80,7 @@ app.get("/", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.ht
 app.get("/nova.html", (_req, res) => res.sendFile(path.join(root, "nova-public", "nova.html")));
 app.use("/api/nova", createNovaRouter({
   requireAuth: requireNovaAuth,
+  requireOwner: requireNovaOwner,
   noGuests,
   pool,
   killSwitch
