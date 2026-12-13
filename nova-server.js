@@ -76,6 +76,16 @@ app.use("/api/nova", createNovaRouter({
   pool
 }));
 app.use("/api", (_req, res) => res.status(404).json({ error: "NOVA API endpoint not found." }));
+app.use((error, req, res, next) => {
+  if (!req.path.startsWith("/api")) return next(error);
+  if (error?.type === "entity.too.large") {
+    return res.status(413).json({ error: "This NOVA request is too large. Please reduce it and try again." });
+  }
+  if (error instanceof SyntaxError && error.status === 400 && Object.hasOwn(error, "body")) {
+    return res.status(400).json({ error: "The NOVA request contains invalid JSON." });
+  }
+  return res.status(500).json({ error: "NOVA could not process that request." });
+});
 
 const port = Number(process.env.PORT || 3000);
 app.listen(port, () => {
