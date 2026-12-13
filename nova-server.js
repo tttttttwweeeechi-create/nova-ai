@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
-import { getNovaProviderConfig } from "./nova-provider.js";
+import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
 import { createNovaKillSwitch } from "./nova-kill-switch.js";
 
 dotenv.config();
@@ -15,6 +15,14 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const accessToken = String(process.env.NOVA_ACCESS_TOKEN || "");
 const ownerEmail = String(process.env.NOVA_OWNER_EMAIL || "owner@nova.local").trim().toLowerCase();
 const killSwitch = createNovaKillSwitch({ initiallyStopped: process.env.NOVA_KILL_SWITCH === "true" });
+
+// Connect NOVA chat to its own configured model adapter.
+// This does not change KingA/S provider settings or silently fall back.
+async function completeWithNovaProvider({ messages, systemPrompt, signal }) {
+  const result = await requestNovaCompletion({ messages, systemPrompt, signal });
+  if (!result.available) throw new Error("NOVA model runtime is not configured.");
+  return result;
+}
 
 if (accessToken.length < 32) {
   throw new Error("NOVA_ACCESS_TOKEN must be configured with at least 32 characters.");
@@ -83,6 +91,7 @@ app.use("/api/nova", createNovaRouter({
   requireOwner: requireNovaOwner,
   noGuests,
   pool,
+  completeWithNovaProvider,
   killSwitch
 }));
 app.use("/api", (_req, res) => res.status(404).json({ error: "NOVA API endpoint not found." }));

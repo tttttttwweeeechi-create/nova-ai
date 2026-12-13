@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import net from "node:net";
 
 async function unusedPort() {
@@ -109,4 +110,74 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
     lastUnauthorized = await fetch(base + "/api/nova/memory");
   }
   assert.equal(lastUnauthorized.status, 429);
+});
+
+
+test("NOVA chat calls its own configured model provider", async t => {
+  const provider = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      choices: [{ message: { content: "NOVA model connection verified." } }],
+      usage: { total_tokens: 9 },
+      receivedModel: body.model
+    }));
+  });
+  await new Promise(resolve => provider.listen(0, "127.0.0.1", resolve));
+  const providerPort = provider.address().port;
+  const port = await unusedPort();
+  const token = "nova-test-token-" + "y".repeat(48);
+  const child = spawn(process.execPath, ["nova-server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      NOVA_ACCESS_TOKEN: token,
+      NOVA_OWNER_EMAIL: "test@nova.local",
+      NOVA_DATABASE_URL: "",
+      NOVA_AI_PROVIDER: "self-hosted",
+      NOVA_AI_BASE_URL: "http://127.0.0.1:" + providerPort + "/v1",
+      NOVA_AI_MODEL: "nova-integration-test",
+      NOVA_AI_ALLOW_PRIVATE_HTTP: "true",
+      NOVA_AI_PRIVATE_HOST_ALLOWLIST: "",
+      NOVA_KILL_SWITCH: "false"
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  child.stdout.on("data", chunk => { output += chunk.toString(); });
+  child.stderr.on("data", chunk => { output += chunk.toString(); });
+  t.after(async () => {
+    if (!child.killed) child.kill("SIGTERM");
+    await new Promise(resolve => provider.close(resolve));
+  });
+
+  const base = "http://127.0.0.1:" + port;
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (child.exitCode !== null) throw new Error("NOVA gateway exited early: " + output);
+    try {
+      const response = await fetch(base + "/health", { signal: AbortSignal.timeout(500) });
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(ready, true, "NOVA gateway did not become ready: " + output);
+
+  const response = await fetch(base + "/api/nova/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + token
+    },
+    body: JSON.stringify({ messages: [{ role: "user", content: "Are you connected?" }] })
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.available, true);
+  assert.equal(result.provider, "self-hosted");
+  assert.equal(result.model, "nova-integration-test");
+  assert.equal(result.reply, "NOVA model connection verified.");
 });
