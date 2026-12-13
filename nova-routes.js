@@ -6,7 +6,7 @@ import { researchForMessage } from "./research.js";
 import { evaluateNovaAction } from "./nova-containment.js";
 import { createNovaHandoffPacket, readKingAsHealth } from "./nova-bridge.js";
 
-export function createNovaRouter({ requireAuth, noGuests, pool = null, completeWithKingAsProvider = null }) {
+export function createNovaRouter({ requireAuth, noGuests, pool = null, completeWithKingAsProvider = null, killSwitch = null }) {
   const router = express.Router();
   let researchWindowStartedAt = Date.now();
   let researchTasksThisHour = 0;
@@ -35,6 +35,29 @@ export function createNovaRouter({ requireAuth, noGuests, pool = null, completeW
     })
   });
 
+  // The emergency stop is deliberately outside the model/tool surface.
+  // Only the authenticated owner can latch it; NOVA cannot clear it.
+  router.get("/control/status", requireAuth, noGuests, limiter, (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    return res.json({ stopped: Boolean(killSwitch?.isStopped()), restartRequired: true });
+  });
+  router.post("/control/stop", requireAuth, noGuests, limiter, (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!killSwitch) return res.status(503).json({ stopped: false, error: "Emergency stop is unavailable." });
+    killSwitch.stop("owner_requested");
+    return res.json({ stopped: true, message: "NOVA is stopped. A manual operator restart is required to resume it." });
+  });
+
+  // Fail closed for every capability after the owner latches the stop.
+  // The status and stop endpoints above remain reachable so the owner can
+  // verify the state and repeat the stop request.
+  router.use((_req, res, next) => {
+    if (killSwitch?.isStopped()) {
+      res.set("Cache-Control", "no-store");
+      return res.status(503).json({ available: false, stopped: true, error: "NOVA has been emergency-stopped by its owner." });
+    }
+    next();
+  });
 
   router.post("/research", requireAuth, noGuests, limiter, async (req, res) => {
     res.set("Cache-Control", "no-store");
