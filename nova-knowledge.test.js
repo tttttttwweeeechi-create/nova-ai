@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   saveNovaResearchKnowledge,
   listNovaResearchKnowledge,
-  deleteNovaResearchKnowledge
+  deleteNovaResearchKnowledge,
+  rankNovaResearchKnowledge
 } from "./nova-knowledge.js";
 
 function createPool() {
@@ -62,4 +63,16 @@ test("research knowledge rejects missing identity and invalid IDs", async () => 
   await assert.rejects(saveNovaResearchKnowledge(pool, "", { query: "q", context: "evidence" }), /signed-in account/);
   await assert.rejects(listNovaResearchKnowledge(pool, ""), /signed-in account/);
   await assert.rejects(deleteNovaResearchKnowledge(pool, "owner@example.com", "not-an-id"), /valid knowledge ID/);
+});
+
+test("saved research retrieval ranks matching topics above unrelated entries", () => {
+  const entries = [
+    { query: "Nigerian university admission", context: "Admission requirements and application process." },
+    { query: "Open-weight language models", context: "Model hosting and inference runtimes." },
+    { query: "Phone video editing", context: "Editing tools and export settings." }
+  ];
+  const ranked = rankNovaResearchKnowledge(entries, "Explain open-weight model hosting", 2);
+  assert.equal(ranked.length, 1);
+  assert.equal(ranked[0].query, "Open-weight language models");
+  assert.deepEqual(rankNovaResearchKnowledge(entries, "hello", 5), []);
 });
