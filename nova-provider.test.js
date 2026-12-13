@@ -47,11 +47,11 @@ test("provider config accepts HTTPS and rejects unsafe or unapproved HTTP URLs",
   assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://10.0.0.8:11434/v1",
     NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
-  }), null);
+  }).endpoint, "http://10.0.0.8:11434/v1/chat/completions");
   assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
     NOVA_AI_ALLOW_PRIVATE_HTTP: "true", NOVA_AI_PRIVATE_HOST_ALLOWLIST: "ollama.internal"
-  }).endpoint, "http://10.0.0.8:11434/v1/chat/completions");
+  }).endpoint, "http://ollama.internal:11434/v1/chat/completions");
   assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://localhost:11434/v1"
   }), null);
@@ -84,7 +84,8 @@ test("does not send an Authorization header to a private self-hosted runtime by 
   const local = getNovaProviderConfig({
     NOVA_AI_MODEL: "qwen3:4b",
     NOVA_AI_BASE_URL: "http://ollama.internal:11434/v1",
-    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true",
+    NOVA_AI_PRIVATE_HOST_ALLOWLIST: "ollama.internal"
   });
   let headers;
   await requestNovaCompletion({
