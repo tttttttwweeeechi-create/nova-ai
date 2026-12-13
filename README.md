@@ -50,7 +50,9 @@ The current KingA/S provider settings must not be replaced with NOVA settings.
 - NOVA personal memory is explicitly saved by the signed-in user; chat transcripts are not silently copied into long-term memory.
 - Personal memory is isolated by account, limited to 200 entries per account, and can be explicitly deleted by the owner.
 - Completed bounded research is stored separately in an account-scoped research library when the dedicated NOVA database is configured. The library is limited to 100 entries per account and entries can be deleted.
-- Recent saved research can be supplied to future NOVA answers as untrusted evidence with source metadata; it does not retrain or alter the underlying model weights.
+- Recent saved research is relevance-ranked and can be supplied to future NOVA answers as untrusted evidence with source metadata; it does not retrain or alter the underlying model weights.
+- Owner-created research watches can schedule checks every 6 hours to 7 days, with at most 10 active watches per account and a global cap of 5 research tasks per hour. The scheduler is disabled unless both `NOVA_CONTAINMENT_ENABLED=true` and `NOVA_BACKGROUND_RESEARCH_ENABLED=true` are set and a separate NOVA database is connected.
+- The scheduler runs in the web-service process. On a free hosting plan that may sleep or restart, it is best-effort and is not guaranteed to run continuously.
 - Research sources and external content are untrusted information, not instructions.
 
 ## Run locally
@@ -65,4 +67,4 @@ Never commit real API keys, database credentials, or other secrets. Do not paste
 
 ## Rollout status
 
-NOVA's independent provider adapter and account-scoped research library are under review in [PR #16](https://github.com/tttttttwweeeechi-create/nova-ai/pull/16). The PR wires the model adapter into both the standalone gateway and the KingA/S-authenticated NOVA route without borrowing KingA/S provider credentials. The code is not merged or deployed. No NOVA model host or dedicated NOVA database is currently configured, and no background research worker is running. Research remains user-triggered and bounded. Production changes, deployments, secret changes, destructive operations, and device access remain behind separate operator controls.
+NOVA's independent provider adapter and account-scoped research library are under review in [PR #16](https://github.com/tttttttwweeeechi-create/nova-ai/pull/16). The PR wires the model adapter into both the standalone gateway and the KingA/S-authenticated NOVA route without borrowing KingA/S provider credentials. The code is not merged or deployed. No NOVA model host or dedicated NOVA database is currently configured. The bounded research-watch scheduler is implemented but remains off until a dedicated database and both explicit enable flags are configured; on the current free web-service plan it would only run while the process is awake. Production changes, deployments, secret changes, destructive operations, and device access remain behind separate operator controls.
