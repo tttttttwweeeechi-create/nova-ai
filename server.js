@@ -735,7 +735,8 @@ const learningPool = process.env.DATABASE_URL ? new Pool({
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 8000
 }) : null;
-app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool, completeWithKingAsProvider: completeNovaWithKingAsProvider }));
+// Keep shared-provider inference disabled by default: model calls may consume the existing account quota. Enable only after reviewing provider costs.
+app.use("/api/nova", createNovaRouter({ requireAuth, noGuests, pool: novaPool, completeWithKingAsProvider: process.env.NOVA_CHAT_ENABLED === "true" ? completeNovaWithKingAsProvider : null }));
 let learningSchemaPromise = null;
 async function ensureLearningSchema() {
   if (!learningPool) throw new Error("Persistent learning storage is not connected.");
