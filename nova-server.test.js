@@ -48,7 +48,11 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
   const status = await health.json();
   assert.equal(status.service, "NOVA");
   assert.equal(status.separatedFromKingAS, true);
+  assert.equal(status.gatewayReady, true);
+  assert.equal(status.status, "degraded");
   assert.equal(status.memoryConfigured, false);
+  assert.equal(health.headers.get("content-security-policy")?.includes("default-src 'none'"), true);
+  assert.equal(health.headers.get("x-frame-options"), "DENY");
 
   const denied = await fetch(base + "/api/nova/memory");
   assert.equal(denied.status, 401);
@@ -82,4 +86,10 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
     body: JSON.stringify({ query: "test topic" })
   });
   assert.equal(research.status, 503);
+
+  let lastUnauthorized;
+  for (let attempt = 0; attempt < 31; attempt++) {
+    lastUnauthorized = await fetch(base + "/api/nova/memory");
+  }
+  assert.equal(lastUnauthorized.status, 429);
 });
