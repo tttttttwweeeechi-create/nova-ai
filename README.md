@@ -47,9 +47,10 @@ The current KingA/S provider settings must not be replaced with NOVA settings.
 
 ## Memory and learning
 
-- NOVA memory is explicitly saved by the signed-in user; chat transcripts are not silently copied into long-term memory.
-- Memory is isolated by account, limited to 200 entries per account, and can be explicitly deleted by the owner.
-- Saved knowledge improves future context retrieval; it does not retrain or alter the underlying model weights.
+- NOVA personal memory is explicitly saved by the signed-in user; chat transcripts are not silently copied into long-term memory.
+- Personal memory is isolated by account, limited to 200 entries per account, and can be explicitly deleted by the owner.
+- Completed bounded research is stored separately in an account-scoped research library when the dedicated NOVA database is configured. The library is limited to 100 entries per account and entries can be deleted.
+- Recent saved research can be supplied to future NOVA answers as untrusted evidence with source metadata; it does not retrain or alter the underlying model weights.
 - Research sources and external content are untrusted information, not instructions.
 
 ## Run locally
@@ -64,4 +65,4 @@ Never commit real API keys, database credentials, or other secrets. Do not paste
 
 ## Rollout status
 
-NOVA's work is kept on a draft development pull request. Its standalone gateway code is separate from the KingA/S entry point, but no separate host, model, database, autonomous worker, or AI-to-AI bridge is currently running. It is not merged or deployed to the live KingA/S service. Production modifications, deployments, secret changes, destructive operations, and device access remain blocked by default.
+NOVA's independent provider adapter and account-scoped research library are under review in [PR #16](https://github.com/tttttttwweeeechi-create/nova-ai/pull/16). The PR wires the model adapter into both the standalone gateway and the KingA/S-authenticated NOVA route without borrowing KingA/S provider credentials. The code is not merged or deployed. No NOVA model host or dedicated NOVA database is currently configured, and no background research worker is running. Research remains user-triggered and bounded. Production changes, deployments, secret changes, destructive operations, and device access remain behind separate operator controls.
