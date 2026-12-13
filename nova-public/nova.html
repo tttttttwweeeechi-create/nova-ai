@@ -50,6 +50,15 @@
       </form>
     </section>
     <section class="panel memory">
+      <div class="toolbar"><h2>Bounded web research</h2><span class="hint">Free providers only</span></div>
+      <form id="researchForm" class="memory-grid" style="margin-top:10px">
+        <input id="researchQuery" maxlength="1200" placeholder="What should NOVA research?" required>
+        <span class="hint">User-triggered, limited to five tasks per hour and eight sources.</span>
+        <button id="researchButton" type="submit">Research</button>
+      </form>
+      <div id="researchResults" class="entry" style="margin-top:10px;display:none"></div>
+    </section>
+    <section class="panel memory">
       <div class="toolbar"><h2>Memory vault</h2><button class="secondary" id="refresh" type="button">Refresh</button></div>
       <p class="hint">NOVA does not silently save your chats. Add a memory here only when you choose to keep it. Memories are private to this NOVA access profile.</p>
       <form id="memoryForm" class="memory-grid" style="margin-top:12px">
@@ -59,7 +68,12 @@
       </form>
       <div id="saved"></div>
     </section>
-    <p class="hint">NOVA runs separately from KingA/S. It cannot deploy or change production systems without separate approval.</p>
+    <section class="panel memory">
+      <div class="toolbar"><h2>AI handoff</h2><button class="secondary" id="handoff" type="button" disabled>Prepare report for ChatGPT</button></div>
+      <p class="hint">Creates a report packet you can copy into another assistant. It does not send messages automatically or access this ChatGPT conversation.</p>
+      <div id="handoffResult" class="entry" style="display:none;margin-top:10px"></div>
+    </section>
+    <p class="hint">NOVA runs separately from KingA/S. Diagnostics are read-only and disabled until explicitly approved. It cannot deploy or change production systems.</p>
   </main>
   <script>
     const messagesEl=document.getElementById("messages");
@@ -67,6 +81,7 @@
     const send=document.getElementById("send");
     const statusEl=document.getElementById("status");
     const history=[];
+    let lastAssistantReply="";
     function addBubble(text,kind="assistant"){
       const el=document.createElement("div");
       el.className=kind==="system"?"system":"bubble "+kind;
@@ -91,7 +106,8 @@
       const pending=addBubble("NOVA is thinking…","system");
       try{
         const result=await api("/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-12)})});
-        pending.remove();history.push({role:"assistant",content:result.reply});addBubble(result.reply,"assistant");
+        pending.remove();history.push({role:"assistant",content:result.reply});lastAssistantReply=result.reply;addBubble(result.reply,"assistant");
+        document.getElementById("handoff").disabled=false;
         statusEl.textContent=result.memoryAvailable?"Memory connected":"Chat ready";
       }catch(error){
         pending.remove();
@@ -134,6 +150,37 @@
       sessionStorage.removeItem("nova_access_token");accessToken="";
       document.getElementById("accessToken").value="";
       addBubble("Disconnected from NOVA.","system");
+    });
+
+    document.getElementById("researchForm").addEventListener("submit",async event=>{
+      event.preventDefault();
+      const query=document.getElementById("researchQuery").value.trim();
+      const button=document.getElementById("researchButton");
+      const output=document.getElementById("researchResults");
+      if(!query||button.disabled)return;
+      button.disabled=true;output.style.display="block";output.textContent="Researching…";
+      try{
+        const result=await api("/research",{method:"POST",body:JSON.stringify({query})});
+        const lines=[result.summaryContext||"No usable sources were found."];
+        for(const source of result.sources||[])lines.push("\n"+source.title+"\n"+source.url+"\n"+(source.published||"Date unavailable")+" · "+(source.pageRead?"Page read":"Snippet only"));
+        output.textContent=lines.join("\n");
+        statusEl.textContent="Research complete";
+      }catch(error){
+        output.textContent=error.status===401?"Connect with your NOVA access token first.":error.message;
+        statusEl.textContent="Research unavailable";
+      }finally{button.disabled=false}
+    });
+    document.getElementById("handoff").addEventListener("click",async()=>{
+      if(!lastAssistantReply)return;
+      const output=document.getElementById("handoffResult");
+      output.style.display="block";output.textContent="Preparing report…";
+      try{
+        const result=await api("/bridge/handoff",{method:"POST",body:JSON.stringify({content:lastAssistantReply,target:"chatgpt"})});
+        output.textContent=JSON.stringify(result.packet,null,2);
+        statusEl.textContent="Report prepared — not sent";
+      }catch(error){
+        output.textContent=error.status===401?"Connect with your NOVA access token first.":error.message;
+      }
     });
     document.getElementById("refresh").addEventListener("click",loadMemory);
     if(accessToken)loadMemory();
