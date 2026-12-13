@@ -87,6 +87,21 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
   });
   assert.equal(research.status, 503);
 
+  const malformed = await fetch(base + "/api/nova/bridge/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: "{not-json"
+  });
+  assert.equal(malformed.status, 400);
+  assert.match(malformed.headers.get("content-type"), /application\\/json/);
+
+  const oversized = await fetch(base + "/api/nova/bridge/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ content: "x".repeat(310000) })
+  });
+  assert.equal(oversized.status, 413);
+
   let lastUnauthorized;
   for (let attempt = 0; attempt < 31; attempt++) {
     lastUnauthorized = await fetch(base + "/api/nova/memory");
