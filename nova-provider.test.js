@@ -38,6 +38,14 @@ test("provider config accepts HTTPS and rejects unsafe or unapproved HTTP URLs",
     NOVA_AI_BASE_URL: "https://user:pass@provider.example/v1"
   }), null);
   assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://provider.example/v1",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  }), null);
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://10.0.0.8:11434/v1",
+    NOVA_AI_ALLOW_PRIVATE_HTTP: "true"
+  }).endpoint, "http://10.0.0.8:11434/v1/chat/completions");
+  assert.equal(getNovaProviderConfig({
     NOVA_AI_MODEL: "model", NOVA_AI_BASE_URL: "http://localhost:11434/v1"
   }), null);
 });
