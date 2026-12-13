@@ -96,3 +96,30 @@ export async function deleteNovaResearchKnowledge(pool, userEmail, knowledgeId) 
   );
   return result.rowCount > 0;
 }
+
+const STOP_WORDS = new Set(["about","after","again","also","and","are","been","before","being","between","can","could","does","from","have","into","just","more","most","only","other","our","should","some","than","that","their","them","then","there","these","they","this","those","through","what","when","where","which","while","with","would","your"]);
+
+function terms(value) {
+  return [...new Set(clean(value, 4000).toLowerCase().match(/[a-z0-9]{3,}/g) || [])]
+    .filter(term => !STOP_WORDS.has(term)).slice(0, 40);
+}
+
+export function rankNovaResearchKnowledge(entries, query, limit = 5) {
+  const items = Array.isArray(entries) ? entries : [];
+  const safeLimit = Math.max(1, Math.min(10, Number.isInteger(limit) ? limit : 5));
+  const wanted = terms(query);
+  if (!wanted.length) return items.slice(0, safeLimit);
+  const ranked = items.map((entry, index) => {
+    const searchable = (clean(entry?.query, 300) + " " +
+      (Array.isArray(entry?.sources) ? entry.sources.map(source => clean(source?.title, 240)).join(" ") : "") +
+      " " + clean(entry?.context, 20000)).toLowerCase();
+    let score = 0;
+    for (const term of wanted) {
+      if (searchable.includes(term)) score += searchable.split(term).length - 1 > 2 ? 2 : 1;
+      if (clean(entry?.query, 300).toLowerCase().includes(term)) score += 3;
+    }
+    return { entry, score, index };
+  }).filter(item => item.score > 0);
+  ranked.sort((a, b) => b.score - a.score || a.index - b.index);
+  return ranked.slice(0, safeLimit).map(item => item.entry);
+}
