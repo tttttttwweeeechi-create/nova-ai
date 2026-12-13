@@ -8,6 +8,7 @@ import { createNovaRouter } from "./nova-routes.js";
 import { assertSeparateNovaDatabase } from "./nova-db-safety.js";
 import { getNovaProviderConfig, requestNovaCompletion } from "./nova-provider.js";
 import { createNovaKillSwitch } from "./nova-kill-switch.js";
+import { createNovaResearchScheduler } from "./nova-research-scheduler.js";
 
 dotenv.config();
 const app = express();
@@ -94,6 +95,8 @@ app.use("/api/nova", createNovaRouter({
   completeWithNovaProvider,
   killSwitch
 }));
+
+createNovaResearchScheduler({ pool, killSwitch });
 app.use("/api", (_req, res) => res.status(404).json({ error: "NOVA API endpoint not found." }));
 app.use((error, req, res, next) => {
   if (!req.path.startsWith("/api")) return next(error);
