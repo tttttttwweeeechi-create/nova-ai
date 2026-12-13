@@ -165,7 +165,8 @@
         const lines=[result.summaryContext||"No usable sources were found."];
         for(const source of result.sources||[])lines.push("\n"+source.title+"\n"+source.url+"\n"+(source.published||"Date unavailable")+" · "+(source.pageRead?"Page read":"Snippet only"));
         output.textContent=lines.join("\n");
-        statusEl.textContent="Research complete";
+        pendingResearchContext=String(result.summaryContext||"").slice(0,20000);
+        statusEl.textContent="Research ready — ask NOVA about these findings";
       }catch(error){
         output.textContent=error.status===401?"Connect with your NOVA access token first.":error.message;
         statusEl.textContent="Research unavailable";
