@@ -703,24 +703,16 @@ $("#guestButton").onclick=continueAsGuest;
 async function initAuth(){
  if(authStarted)return;authStarted=true;
  const status=$("#loginStatus");
- // Load Google configuration in parallel so guest startup cannot delay it.
- const googleTask=loadGoogleConfig();
- let me=null;
  try{
   const response=await fetchWithTimeout("/api/me",{cache:"no-store",credentials:"same-origin"},12000);
   if(!response.ok)throw Error("Session check failed (HTTP "+response.status+").");
-  me=await response.json();
+  const me=await response.json();
+  if(me?.signedIn&&me.user){showAccount(me.user);return;}
+  status.textContent="Choose Google sign-in or continue as guest.";
  }catch(error){
-  status.textContent="Connecting to KingA/S…";
+  status.textContent="Choose Google sign-in or continue as guest.";
   console.warn("KingA/S session check failed:",error);
  }
- if(me?.signedIn&&me.user&&!guestChosen){
-  showAccount(me.user);
- }else{
-  status.textContent="Opening your guest chat…";
-  await continueAsGuest();
- }
- await googleTask;
 }
 function showAccount(user){
   $("#loginGate").hidden=true;$("#accountLabel").textContent=user.role==="guest"?"Guest session":user.creator?"Abraham Chimdi · CREATOR":user.email+(user.role==="admin"?" · ADMIN":"");
@@ -1010,7 +1002,7 @@ $("#builderDownload").onclick=async()=>{
 $("#plusBuilder").onclick=()=>openBuilder();
 
 
-// Authentication is handled by the independent bootstrap above.
+initAuth();
 if(localStorage.getItem("kingas_theme")==="light")document.body.classList.add("light-theme");
 render();
 </script><script>
