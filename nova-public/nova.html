@@ -34,12 +34,8 @@
       <span class="status" id="status">Development build</span>
     </header>
     <section class="panel memory">
-      <div class="toolbar"><h2>Separate NOVA access</h2><button class="secondary" id="logout" type="button">Disconnect</button></div>
-      <form id="accessForm" class="memory-grid">
-        <input id="accessToken" type="password" autocomplete="off" placeholder="NOVA access token" aria-label="NOVA access token" required>
-        <button type="submit">Connect</button>
-      </form>
-      <p class="hint">This token belongs only to NOVA. Never use your KingA/S or Google password here.</p>
+      <div class="toolbar"><h2>KingA/S account connection</h2><button class="secondary" id="logout" type="button">Clear chat</button></div>
+      <p class="hint">NOVA uses your existing signed-in KingA/S session. It has a separate model configuration and, when connected, its own database. It does not need a second access token.</p>
     </section>
     <section class="panel" id="messages" aria-live="polite">
       <div class="bubble assistant">Hello. I'm NOVA. I can reason independently and use memories you explicitly choose to save. My self-hosted model must be connected before I can answer.</div>
@@ -92,10 +88,8 @@
       messagesEl.scrollTop=messagesEl.scrollHeight;
       return el;
     }
-    let accessToken=sessionStorage.getItem("nova_access_token")||"";
-    document.getElementById("accessToken").value=accessToken;
     async function api(path,options={}){
-      const response=await fetch("/api/nova"+path,{...options,credentials:"same-origin",headers:{"Content-Type":"application/json",...(accessToken?{Authorization:"Bearer "+accessToken}:{}),...(options.headers||{})}});
+      const response=await fetch("/api/nova"+path,{...options,credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})}});
       let data={};try{data=await response.json()}catch{}
       if(!response.ok){const error=new Error(data.error||"Request failed");error.status=response.status;throw error}
       return data;
@@ -113,7 +107,7 @@
         statusEl.textContent=result.memoryAvailable?"Memory connected":"Chat ready";
       }catch(error){
         pending.remove();
-        const message=error.status===401?"Enter your separate NOVA access token above.":error.message;
+        const message=error.status===401?"Please sign in to KingA/S first.":error.message;
         addBubble(message,"system");statusEl.textContent=error.status===503?"Model not connected":"Connection issue";
       }finally{send.disabled=false;input.focus()}
     });
@@ -134,7 +128,7 @@
           });
           el.append(label,remove);saved.appendChild(el);
         }
-      }catch(error){saved.textContent=error.status===401?"Connect with your NOVA access token to access memory.":error.message}
+      }catch(error){saved.textContent=error.status===401?"Please sign in to KingA/S first.":error.message}
     }
     document.getElementById("memoryForm").addEventListener("submit",async event=>{
       event.preventDefault();
@@ -146,21 +140,11 @@
         document.getElementById("memoryContent").value="";
         addBubble("Saved that memory to your private vault.","system");
         await loadMemory();
-      }catch(error){addBubble(error.status===401?"Connect with your NOVA access token first.":error.message,"system")}
-    });
-    document.getElementById("accessForm").addEventListener("submit",event=>{
-      event.preventDefault();
-      accessToken=document.getElementById("accessToken").value.trim();
-      if(!accessToken)return;
-      sessionStorage.setItem("nova_access_token",accessToken);
-      addBubble("NOVA access token saved for this browser session.","system");
-      loadMemory();
+      }catch(error){addBubble(error.status===401?"Please sign in to KingA/S first.":error.message,"system")}
     });
     document.getElementById("logout").addEventListener("click",()=>{
-      sessionStorage.removeItem("nova_access_token");accessToken="";
-      document.getElementById("accessToken").value="";
       history.length=0;pendingResearchContext="";lastAssistantReply="";
-      messagesEl.textContent="";addBubble("Disconnected from NOVA. Local chat and research context cleared.","system");
+      messagesEl.textContent="";addBubble("Local chat and research context cleared. Your KingA/S sign-in is unchanged.","system");
       document.getElementById("saved").textContent="Connect to view saved memories.";
       document.getElementById("researchResults").textContent="";
       document.getElementById("researchResults").style.display="none";
@@ -201,7 +185,7 @@
       }
     });
     document.getElementById("refresh").addEventListener("click",loadMemory);
-    if(accessToken)loadMemory();
+    loadMemory();
   </script>
 </body>
 </html>
