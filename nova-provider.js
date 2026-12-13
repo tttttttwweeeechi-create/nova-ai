@@ -42,6 +42,9 @@ export function getNovaProviderConfig(env = process.env) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash || !host) return null;
 
   if (parsed.protocol === "https:") {
+    // Public hosted inference receives NOVA prompts and attached memory. Require
+    // explicit review of that provider's data handling before sending anything.
+    if (env.NOVA_AI_EXTERNAL_DATA_APPROVED !== "true") return null;
     // HTTPS model providers must use a public hostname, not a cloud metadata,
     // loopback, or private service address.
     if (net.isIP(host) || isLocalName(host)) return null;
