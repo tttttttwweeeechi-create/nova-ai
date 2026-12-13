@@ -159,3 +159,11 @@ test("external model providers require explicit review of their data policy", ()
     NOVA_AI_BASE_URL: "https://provider.example/v1"
   }), null);
 });
+
+test("a public HTTPS self-hosted endpoint also requires data-policy acknowledgement", () => {
+  assert.equal(getNovaProviderConfig({
+    NOVA_AI_PROVIDER: "self-hosted",
+    NOVA_AI_MODEL: "model",
+    NOVA_AI_BASE_URL: "https://my-model.example/v1"
+  }), null);
+});
