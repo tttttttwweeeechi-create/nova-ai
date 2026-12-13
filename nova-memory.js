@@ -73,3 +73,15 @@ export async function saveNovaMemory(pool, userEmail, input) {
   );
   return entry;
 }
+
+export async function deleteNovaMemory(pool, userEmail, memoryId) {
+  const email = String(userEmail || "").trim().toLowerCase();
+  const id = String(memoryId || "").trim().slice(0, 100);
+  if (!email || !id) throw new TypeError("A signed-in account and memory ID are required.");
+  await ensureNovaMemorySchema(pool);
+  const result = await pool.query(
+    "DELETE FROM nova_memory_entries WHERE user_email=$1 AND memory_id=$2",
+    [email, id]
+  );
+  return result.rowCount > 0;
+}
