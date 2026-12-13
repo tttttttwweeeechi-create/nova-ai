@@ -99,9 +99,34 @@
       if(!response.ok){const error=new Error(data.error||"Request failed");error.status=response.status;throw error}
       return data;
     }
+    async function activateEmergencyStop(askConfirm=true){
+      if(askConfirm&&!confirm("Emergency-stop NOVA now? New requests will be blocked and supported in-progress work will be cancelled. An operator restart will be required."))return false;
+      const button=document.getElementById("emergencyStop");
+      const stopStatus=document.getElementById("stopStatus");
+      button.disabled=true;button.textContent="STOPPING…";
+      try{
+        await api("/control/stop",{method:"POST",body:JSON.stringify({})});
+        stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
+        button.textContent="STOPPED";
+        document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(control=>control.disabled=true);
+        statusEl.textContent="Emergency stop active";
+        addBubble("Owner emergency stop activated. NOVA capabilities are now blocked.","system");
+        return true;
+      }catch(error){
+        button.disabled=false;button.textContent="STOP NOVA";
+        stopStatus.textContent="Stop failed: "+error.message;
+        addBubble(error.status===403?"Only the KingA/S account owner can stop NOVA.":"Emergency stop failed: "+error.message,"system");
+        return false;
+      }
+    }
     document.getElementById("chatForm").addEventListener("submit",async event=>{
       event.preventDefault();
       const text=input.value.trim();if(!text||send.disabled)return;
+      if(/^(STOP|STOP NOVA|EMERGENCY STOP)[.!]*$/i.test(text)){
+        input.value="";
+        await activateEmergencyStop(false);
+        return;
+      }
       input.value="";history.push({role:"user",content:text});addBubble(text,"user");
       send.disabled=true;statusEl.textContent="Thinking…";
       const pending=addBubble("NOVA is thinking…","system");
@@ -209,23 +234,7 @@
         panel.hidden=true;
       }
     }
-    document.getElementById("emergencyStop").addEventListener("click",async()=>{
-      if(!confirm("Emergency-stop NOVA now? New requests will be blocked and supported in-progress work will be cancelled. An operator restart will be required."))return;
-      const button=document.getElementById("emergencyStop");
-      const stopStatus=document.getElementById("stopStatus");
-      button.disabled=true;button.textContent="STOPPING…";
-      try{
-        await api("/control/stop",{method:"POST",body:JSON.stringify({})});
-        stopStatus.textContent="NOVA IS STOPPED. Only an operator can restart the service.";
-        button.textContent="STOPPED";
-        document.querySelectorAll("#chatForm button,#researchForm button,#memoryForm button,#handoff").forEach(control=>control.disabled=true);
-        statusEl.textContent="Emergency stop active";
-        addBubble("Owner emergency stop activated. NOVA capabilities are now blocked.","system");
-      }catch(error){
-        button.disabled=false;button.textContent="STOP NOVA";
-        stopStatus.textContent="Stop failed: "+error.message;
-      }
-    });
+    document.getElementById("emergencyStop").addEventListener("click",()=>activateEmergencyStop(true));
     document.getElementById("refresh").addEventListener("click",loadMemory);
     loadMemory();
     refreshEmergencyStatus();
