@@ -49,7 +49,9 @@ test("standalone NOVA gateway starts separately and protects its API with its ow
   assert.equal(status.service, "NOVA");
   assert.equal(status.separatedFromKingAS, true);
   assert.equal(status.gatewayReady, true);
-  assert.equal(status.status, "degraded");
+  assert.equal(status.status, "online");
+  assert.equal(status.modelStatus, "not_configured");
+  assert.equal(status.modelConfigured, false);
   assert.equal(status.memoryConfigured, false);
   assert.equal(health.headers.get("content-security-policy")?.includes("default-src 'none'"), true);
   assert.equal(health.headers.get("x-frame-options"), "DENY");
