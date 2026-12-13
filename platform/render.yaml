@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: nova-control
+    runtime: node
+    region: singapore
+    plan: free
+    repo: https://github.com/tttttttwweeeechi-create/nova-ai
+    branch: platform-control-panel
+    rootDir: platform
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_SERVICE_ID
+        value: srv-dcdv5ldbedkc73ahvs2g
+      - key: KINGAS_SERVICE_URL
+        value: https://nova-ai-5dms.onrender.com
+      - key: CONTROL_PANEL_USER
+        sync: false
+      - key: CONTROL_PANEL_PASSWORD
+        sync: false
+      - key: CONTROL_PANEL_SESSION_SECRET
+        sync: false
