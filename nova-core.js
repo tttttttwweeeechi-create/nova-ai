@@ -122,7 +122,7 @@ export function createNovaTask(input = {}) {
   });
 }
 
-export function buildNovaSystemPrompt({ profile = createNovaProfile(), memories = [] } = {}) {
+export function buildNovaSystemPrompt({ profile = createNovaProfile(), memories = [], researchContext = "" } = {}) {
   const safeMemories = (Array.isArray(memories) ? memories : [])
     .filter(item => item && typeof item.content === "string")
     .slice(-30)
