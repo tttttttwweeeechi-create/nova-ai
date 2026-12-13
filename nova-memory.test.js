@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listNovaMemories, saveNovaMemory } from "./nova-memory.js";
+import { deleteNovaMemory, listNovaMemories, saveNovaMemory } from "./nova-memory.js";
 
 function createFakePool() {
   const rows = new Map();
@@ -20,6 +20,9 @@ function createFakePool() {
           source: values[4], confidence: values[5], createdAt: values[6]
         });
         return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes("DELETE FROM nova_memory_entries")) {
+        return { rows: [], rowCount: rows.delete(values[0] + ":" + values[1]) ? 1 : 0 };
       }
       if (sql.includes("SELECT memory_id AS id")) {
         return { rows: [...rows.entries()]
@@ -58,4 +61,15 @@ test("NOVA rejects empty memory and caps entries per account", async () => {
   await assert.rejects(saveNovaMemory(pool, "a@example.com", {
     id: "entry-201", category: "note", content: "One too many"
   }), /memory is full/);
+});
+
+test("memory deletion is restricted to the requesting account", async () => {
+  const pool = createFakePool();
+  await saveNovaMemory(pool, "owner@example.com", {
+    id: "private-note", category: "project", content: "Private NOVA note."
+  });
+  assert.equal(await deleteNovaMemory(pool, "other@example.com", "private-note"), false);
+  assert.equal((await listNovaMemories(pool, "owner@example.com")).length, 1);
+  assert.equal(await deleteNovaMemory(pool, "owner@example.com", "private-note"), true);
+  assert.equal((await listNovaMemories(pool, "owner@example.com")).length, 0);
 });
